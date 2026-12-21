@@ -1,0 +1,181 @@
+"""One isolated Codex app-server per slot. No API-key authentication or paid fallback."""
+import json
+import os
+import queue
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+from campaigns.archive import canonical, identity
+from execution.provider import ProviderError, normalize
+
+
+def binary():
+    return Path(shutil.which('codex')).resolve(strict=True)
+
+
+def client_id():
+    return identity(binary().read_bytes())
+
+
+def guard(account, limits):
+    if account.get('type')!='chatgpt' or account.get('planType')!='promax':
+        raise ProviderError('require the registered ChatGPT subscription')
+    credits=limits.get('credits') or {}
+    if (credits.get('hasCredits') is not False or credits.get('unlimited') is not False
+            or credits.get('balance') not in ('0','0.0','0.00') or limits.get('limitId')!='codex'
+            or limits.get('planType')!=account['planType'] or limits.get('rateLimitReachedType')
+            or limits.get('spendControlReached') is not False or not limits.get('primary')):
+        raise ProviderError('cannot confirm included-only capacity')
+    for key in ('primary','secondary'):
+        window=limits.get(key)
+        if window and not 0<=window['usedPercent']<95:
+            raise ProviderError('subscription reserve reached')
+
+
+def normalized(total, prior, turn, model, tariff):
+    def delta(key):
+        if key not in total or (prior and key not in prior):
+            return None
+        value=total[key]-prior.get(key,0)
+        if value<0:
+            raise ProviderError('nonmonotone usage')
+        return value
+    usage=dict(input_tokens=delta('inputTokens'),output_tokens=delta('outputTokens'),
+               input_tokens_details=dict(cached_tokens=delta('cachedInputTokens'),
+                                         cache_write_tokens=delta('cacheWriteInputTokens')),
+               output_tokens_details=dict(reasoning_tokens=delta('reasoningOutputTokens')))
+    original=dict(id=turn,model=model,usage=usage,total=total)
+    return original,normalize(original,tariff)
+
+
+class Codex:
+    def __init__(self,model,effort,tariff):
+        self.model,self.effort,self.tariff=model,effort,tariff
+        self.log,self.requests=[],[]
+        self.meta=dict(schema='subscription/1',limits=[],effort=effort)
+        self.last={}
+        self.seq=0
+        self.events=queue.Queue()
+        self.process=None
+
+    def close(self):
+        if self.process:
+            if self.process.poll() is None:
+                self.process.terminate()
+            self.process.wait(timeout=10)
+            self.process.stdin.close()
+            self.process.stdout.close()
+            self.process=None
+            self.temp.cleanup()
+
+    def send(self,**data):
+        self.process.stdin.write(canonical(data)+b'\n')
+        self.process.stdin.flush()
+
+    def receive(self,deadline):
+        try:
+            line=self.events.get(timeout=max(0,deadline-time.monotonic()))
+        except queue.Empty:
+            raise TimeoutError('elapsed limit')
+        if not line:
+            raise ProviderError('app-server stopped')
+        r=json.loads(line)
+        if 'id' in r and 'method' in r:
+            raise ProviderError('unregistered tool or permission request')
+        if r.get('method') in ('model/rerouted','thread/compacted','thread/modelChanged'):
+            raise ProviderError('model or context changed')
+        return r
+
+    def rpc(self,method,params,deadline):
+        self.seq+=1
+        self.send(id=self.seq,method=method,params=params)
+        while True:
+            r=self.receive(deadline)
+            if r.get('id')==self.seq:
+                if 'error' in r:
+                    raise ProviderError(method+': '+r['error']['message'][:200])
+                return r['result']
+
+    def check(self,deadline):
+        account=self.rpc('account/read',dict(refreshToken=False),deadline)['account'] or {}
+        limits=self.rpc('account/rateLimits/read',{},deadline)['rateLimits']
+        guard(account,limits)
+        self.meta['limits'].append(limits)
+
+    def open(self,instructions):
+        deadline=time.monotonic()+60
+        self.temp=tempfile.TemporaryDirectory()
+        env={k:v for k,v in os.environ.items() if not k.upper().startswith(('OPENAI_','CODEX_','AZURE_'))}
+        self.process=subprocess.Popen([str(binary()),'app-server','--stdio','-c',
+            'forced_login_method="chatgpt"','-c','model_reasoning_effort="'+self.effort+'"'],
+            cwd=self.temp.name,env=env,stdin=-1,stdout=-1,stderr=subprocess.DEVNULL)
+        def drain(pipe):
+            try:
+                for line in pipe:
+                    self.events.put(line)
+            finally:
+                self.events.put(None)
+        threading.Thread(target=drain,args=(self.process.stdout,),daemon=True).start()
+        self.rpc('initialize',dict(clientInfo=dict(name='benchmark',title='Benchmark',version='1.0'),
+                 capabilities=dict(experimentalApi=True)),deadline)
+        self.send(method='initialized')
+        self.check(deadline)
+        models=self.rpc('model/list',dict(includeHidden=False),deadline)['data']
+        if not any(m['model']==self.model and self.effort in [v['reasoningEffort'] for v in
+                m['supportedReasoningEfforts']] for m in models):
+            raise ProviderError('configuration unavailable')
+        q=self.rpc('thread/start',dict(model=self.model,ephemeral=True,isolatedDynamicTools=True,
+            environments=[],selectedCapabilityRoots=[],runtimeWorkspaceRoots=[],dynamicTools=[],
+            allowProviderModelFallback=False,baseInstructions='You are an independent coding agent.',
+            developerInstructions=instructions),deadline)
+        self.meta['isolation']={k:q.get(k) for k in ('model','modelProvider','isolatedDynamicTools',
+            'instructionSources','reasoningEffort','serviceTier','sandbox')}
+        if (q.get('isolatedDynamicTools') is not True or q.get('instructionSources')!=[]
+            or q['model']!=self.model or q['modelProvider']!='openai' or not q['thread']['ephemeral']
+            or q.get('serviceTier')!='default' or q.get('reasoningEffort')!=self.effort
+            or q['sandbox']!={'type':'readOnly','networkAccess':False}):
+            raise ProviderError('unverified isolation or configuration')
+        self.meta['thread']=q['thread']['id']
+
+    def next(self,messages,budget,timeout):
+        deadline=time.monotonic()+timeout
+        if self.requests:
+            self.check(deadline)
+        if time.monotonic()>=deadline:
+            raise TimeoutError('elapsed limit')
+        thread=self.meta['thread']
+        turn=self.rpc('turn/start',dict(threadId=thread,effort=self.effort,environments=[],
+                      input=[dict(type='text',text=messages[-1]['content'])]),deadline)['turn']['id']
+        text=''
+        total=None
+        while True:
+            r=self.receive(deadline)
+            method=r.get('method')
+            params=r.get('params',{})
+            if params.get('threadId',thread)!=thread:
+                raise ProviderError('cross-thread event')
+            if method=='thread/tokenUsage/updated' and params['turnId']==turn:
+                total=params['tokenUsage']['total']
+            if method=='item/completed':
+                item=params['item']
+                if item['type']=='agentMessage':
+                    text=item['text']
+                elif item['type'] not in ('userMessage','reasoning'):
+                    raise ProviderError('unexpected activity: '+item['type'])
+            if method=='turn/completed' and params['turn']['id']==turn:
+                if params['turn']['status']!='completed':
+                    raise ProviderError('incomplete turn: '+params['turn']['status'])
+                break
+        if not total or total==self.last:
+            raise ProviderError('missing turn usage')
+        original,row=normalized(total,self.last,turn,self.model,self.tariff)
+        if total.get('inputTokens',0)-self.last.get('inputTokens',0)>272000:
+            self.meta['outside_tariff']=True
+        self.last=total
+        self.log.append(original)
+        self.requests.append(row)
+        return text

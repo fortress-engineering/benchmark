@@ -13,12 +13,19 @@ from execution.provider import Responses, ProviderError, post
 from execution.sandbox import InfrastructureError
 from execution.workspace import Workspace, EDIT, GUIDE, COMMANDS
 from execution.worker import IMAGE
+from execution.subscription import Codex, client_id
 
 LIMITS={'turns','elapsed_ms','command_ms','per_output','input','output','inference_nusd',
         'allocation_nusd_per_ms','submission_limit'}
 
 
 def validate_limits(limits):
+    if 'by_task_ms' in limits:
+        if (limits['by_task_ms']!={'comprehension':900000,'development':1800000,
+                'modification':3600000,'diagnostics':1800000} or limits['command_ms']!=180000
+                or limits['submission_limit']!=3):
+            raise ValueError('wrong time or submission policy')
+        return
     if set(limits)!=LIMITS or any(not natural(v) for k,v in limits.items()
                                  if k!='allocation_nusd_per_ms'):
         raise ValueError('incomplete or nonpositive execution budget')
@@ -35,31 +42,24 @@ def interact(ws,agent,messages,limits,started,spans,submissions):
     def elapsed():
         return round(1000*(time.monotonic()-started))
 
-    for _ in range(limits['turns']):
-        used=charges(agent.requests)
-        if None in (used['input'],used['output'],used['inference_nusd']):
-            raise ProviderError('incomplete billing evidence')
-        # UTF-8 bytes plus framing allowance deliberately overestimate normal text
-        # tokenization. Enforce actual provider counts again after each response.
-        reserve=len(canonical(messages))+128*len(messages)+1024
-        allowance=min(limits['per_output'],limits['output']-used['output'])
-        predicted=reserve*max(agent.tariff[k] for k in ('uncached','cached','writes'))+allowance*agent.tariff['output']
-        if (reserve>260000 or reserve+used['input']>limits['input'] or allowance<16
-                or predicted+used['inference_nusd']>limits['inference_nusd']):
-            return 'submitted' if submissions else 'timeout'
+    iteration=0
+    def checkpoint():
+        if isinstance(agent,Codex):
+            agent.meta['journal']=ws.store.save(dict(previous=agent.meta.get('journal'),
+                turn=agent.log[-1],message=messages[-1],source=ws.source,
+                tool=ws.tools[-1] if ws.tools else None,elapsed_ms=elapsed()))
+    while 'turns' not in limits or iteration<limits['turns']:
+        iteration+=1
         begin=elapsed()
         if begin>=limits['elapsed_ms']:
             return 'submitted' if submissions else 'timeout'
         try:
-            text=agent.next(messages,allowance,(limits['elapsed_ms']-begin)/1000)
+            text=agent.next(messages,limits.get("per_output"),(limits['elapsed_ms']-begin)/1000)
         finally:
             spans.append(['model',begin,elapsed()])
         messages.append(dict(role='assistant',content=text or '{}'))
-        usage=charges(agent.requests)
-        if None in (usage['input'],usage['output'],usage['inference_nusd']):
-            raise ProviderError('missing billable usage')
-        if elapsed()>=limits['elapsed_ms'] or any(usage[k]>limits[k] for k in
-                                                     ('input','output','inference_nusd')):
+        checkpoint()
+        if elapsed()>=limits['elapsed_ms']:
             return 'submitted' if submissions else 'timeout'
         try:
             request=json.loads(text)
@@ -71,7 +71,10 @@ def interact(ws,agent,messages,limits,started,spans,submissions):
         if not isinstance(action,str):
             action=''
         if action in ('finish','submit') and isinstance(request.get('answer'),str):
-            submissions.append(dict(source=ws.source,answer=request['answer'],elapsed_ms=elapsed()))
+            stamp=elapsed()
+            if stamp>=limits['elapsed_ms']:
+                return 'submitted' if submissions else 'timeout'
+            submissions.append(dict(source=ws.source,answer=request['answer'],elapsed_ms=stamp))
             if action=='finish' or len(submissions)>=limits['submission_limit']:
                 return 'submitted'
             reply='Candidate saved. No hidden feedback. Continue checking or finish.'
@@ -99,7 +102,10 @@ def execute_slot(store,key,index,replacement,judge,transport,authorization=None)
     profile=d['profiles'][slot['profile']]
     binding=d['bindings'][slot['profile']][slot['task']]
     common=d['common']
+    live=transport is Codex
     if transport is post:
+        raise PermissionError('no API inference')
+    if live:
         if d['kind'] not in ('competitor','calibration') or authorization!=key:
             raise PermissionError('live calls require explicit plan-specific authorization')
     elif d['kind']!='synthetic':
@@ -111,10 +117,17 @@ def execute_slot(store,key,index,replacement,judge,transport,authorization=None)
             or config('tools')!=COMMANDS or task['evaluator']!=judge.digest):
         raise ValueError('execution identity mismatch')
     rubric=store.load(task['rubric'],'rubric/1')['criteria']
-    agent=Responses(config('model'),config('effort'),config('tariff'),transport)
+    if live:
+        if not getattr(store,'replica',None) or config('environment')['client']!=client_id():
+            raise PermissionError('independent retention and frozen client required')
+        agent=Codex(config('model'),config('effort'),config('tariff'))
+    else:
+        agent=Responses(config('model'),config('effort'),config('tariff'),transport)
+    if 'by_task_ms' in limits:
+        limits['elapsed_ms']=limits['by_task_ms'][slot['task']]
     ws=Workspace(store,spec['baseline'],readonly=slot['task']=='comprehension',
                  commands={**COMMANDS,**json.loads(store.read(profile['tooling']))})
-    messages=[dict(role='developer',content=store.read(common['instructions']).decode()+'\n'+GUIDE),
+    messages=[dict(role='developer',content=store.read(common['instructions']).decode()+'\nTime ceiling in seconds: '+str(limits['elapsed_ms']//1000)+'\n'+GUIDE),
               dict(role='user',content=store.read(profile['guidance']).decode()+'\n'+
                    store.read(task['prompt']).decode())]
     if replacement:
@@ -123,6 +136,12 @@ def execute_slot(store,key,index,replacement,judge,transport,authorization=None)
         record=store.load(previous_receipt,'receipt/1')
         if store.load(record['observation'],'observation/1')['outcome'] not in INVALID:
             raise ValueError('not replaceable')
+    if live:
+        try:
+            agent.open(messages[0]['content'])
+        except Exception:
+            agent.close()
+            raise
     started_at=now()
     store.pin('start',run_id,store.save(dict(schema='start/1',inputs=spec,started=started_at)))
     spans,submissions,attempts=[],[],[]
@@ -130,13 +149,20 @@ def execute_slot(store,key,index,replacement,judge,transport,authorization=None)
     failure=None
     try:
         outcome=interact(ws,agent,messages,limits,start,spans,submissions)
-    except ProviderError as exc:
+    except TimeoutError:
+        outcome='submitted' if submissions else 'timeout'
+        if live:
+            agent.meta['partial']=True
+    except (ProviderError,ValueError,KeyError,TypeError) as exc:
         outcome='provider_outage'
         failure=str(exc)
     except (InfrastructureError,OSError,subprocess.SubprocessError) as exc:
         outcome='infra'
         failure=type(exc).__name__
     elapsed=max(round((time.monotonic()-start)*1000),spans[-1][2] if spans else 0)
+    if live:
+        agent.close()
+        store.save(dict(run=run_id,transcript=messages,usage=agent.log,activity=ws.tools))
     # Hidden checks only after the entire agent conversation is over.
     review_start=time.monotonic()
     try:
@@ -162,6 +188,10 @@ def execute_slot(store,key,index,replacement,judge,transport,authorization=None)
              requests=agent.requests,attempts=attempts,tools=ws.tools,started=started_at,
              ended=now(),elapsed_ms=elapsed,review_ms=review_ms,controller='runner/1',spans=spans,outcome=outcome,
              compute_nusd=cost*elapsed,tool_nusd=0,research_nusd=cost*review_ms)
+    if live:
+        run['subscription']=store.save(agent.meta)
+        run['outside_tariff']=agent.meta.get('outside_tariff',False)
+        run['incomplete_usage']=bool(agent.meta.get('partial') or failure)
     if outcome=='provider_outage':
         run['tool_nusd']=None  # final request cost may be unknown
     if failure:

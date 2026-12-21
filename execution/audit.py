@@ -14,6 +14,31 @@ def reconcile(store, run, definition, slot):
     if start['inputs']!=run['inputs'] or start['started']!=run['started']:
         raise ValueError('start receipt mismatch')
     provider=read(run['provider_log'])
+    if definition['kind']!='synthetic':
+        from execution.subscription import normalized,guard
+        meta=store.load(run['subscription'],'subscription/1')
+        iso=meta['isolation']
+        if (iso['model']!=read(info['model']) or iso['reasoningEffort']!=read(info['effort'])
+                or iso['modelProvider']!='openai' or iso['isolatedDynamicTools'] is not True
+                or iso['instructionSources']!=[] or iso['serviceTier']!='default'
+                or iso['sandbox']!={'type':'readOnly','networkAccess':False} or not meta['limits']):
+            raise ValueError('unverified isolation')
+        for limit in meta['limits']:
+            guard(dict(type='chatgpt',planType='promax'),limit)
+        journal=meta.get('journal')
+        for entry in reversed(provider):
+            link=read(journal)
+            if link['turn']!=entry:
+                raise ValueError('journal mismatch')
+            journal=link['previous']
+        prior={}
+        for entry in provider:
+            expected,_=normalized(entry['total'],prior,entry['id'],iso['model'],tariff)
+            if entry!=expected:
+                raise ValueError('usage delta mismatch')
+            prior=entry['total']
+        if any(s['elapsed_ms']>=limits['by_task_ms'][slot['task']] for s in run['attempts']):
+            raise ValueError('late submission')
     if len(provider)!=len(run['requests']):
         raise ValueError('incomplete provider log')
     for original, row in zip(provider,run['requests'],strict=True):

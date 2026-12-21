@@ -17,7 +17,8 @@ def environment():
     docker_version=docker('version','--format','{{.Server.Version}}').decode().strip()
     image=docker('image','inspect',IMAGE,'--format','{{.Id}}').decode().strip()
     host=json.loads(docker('info','--format','{{json .}}'))
-    return dict(image=IMAGE,image_id=image,engine=docker_version,python=sys.version,
+    from execution.subscription import client_id
+    return dict(client=client_id(),image=IMAGE,image_id=image,engine=docker_version,python=sys.version,
                 platform=platform.platform(),architecture=host['Architecture'],
                 kernel=host['KernelVersion'],cpus=host['NCPU'],memory=host['MemTotal'],
                 cgroup=host['CgroupVersion'],network='none',cache='fresh')
@@ -71,5 +72,4 @@ def preview(store, definition):
     return dict(schema='preview/1',kind=definition['kind'],definition=store.save(definition),
                 slots=n,cells=len({s['cell'] for s in slots}),
                 max_attempts=n*(1+definition['limits']['replacements']),
-                planned_inference_cap_usd=n*resources['inference_nusd']/1e9,
-                planned_agent_hours=n*resources['elapsed_ms']/3600000)
+                planned_agent_hours=sum(resources['by_task_ms'][s['task']] for s in slots)/3600000)

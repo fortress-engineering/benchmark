@@ -1,6 +1,6 @@
 # Operator procedure · edition 1
 
-**Authorization boundary.** Preparation ends after offline checks and previews. Registration, neutral model calibration, measurement of competitor exports and all subsequent execution need a separate research directive. A plan digest can prevent a typo. It cannot authorize spending. No Fortress treatment is admitted.
+**Authorization boundary.** This series authorizes only included ChatGPT subscription capacity. No API keys, overage credits, purchases, model substitution, Fortress treatment or public release. The existing API tariff serves only as a counterfactual estimate. See the [isolation protocol](../execution/README.md).
 
 ## Research contract
 
@@ -21,6 +21,7 @@ Use a custodian for access and registration, a run operator, and reviewers indep
         python -m unittest discover -v -s verification
         python .private/controls.py development modification diagnostics
         $db='D:\ResearchVault\orders-1'
+        $mirror='C:\ResearchVault\orders-1'
         python -m campaigns.operator --archive $db preview calibration
         python -m campaigns.operator --archive $db preview competitor
 
@@ -28,26 +29,26 @@ Use a custodian for access and registration, a run operator, and reviewers indep
 
 ## Authorized operation only
 
-Supply OPENAI_API_KEY to the controller through an approved secret manager, never in the archive, repository or command line. Keep stdout private. Assign PLAN and SEAL below to the actual returned identifiers. Review exit status and JSON after every command. Use one controller per archive.
+Use the supported Codex login for the registered ChatGPT plan. Verify the two local destinations are physically separate, operator-restricted and excluded from public version control. Keep stdout private. Assign PLAN and SEAL below to the actual returned identifiers. Review exit status and JSON after every command. Use one controller per archive.
 
-    python -m campaigns.operator --archive $db register calibration
+    python -m campaigns.operator --archive $db --mirror $mirror register calibration
     python -m campaigns.operator --archive $db status PLAN
-    python -m campaigns.operator --archive $db dispatch PLAN --authorize PLAN --max-runs 1 --inference-usd 15
-    python -m campaigns.operator --archive $db dispatch PLAN --authorize PLAN --max-runs 5 --inference-usd 75
+    python -m campaigns.operator --archive $db --mirror $mirror dispatch PLAN --authorize PLAN --max-runs 1
+    python -m campaigns.operator --archive $db --mirror $mirror dispatch PLAN --authorize PLAN --max-runs 5
     python -m publication.research $db SEAL --verify
 
 Inspect first-call identity, complete cache and output accounting, limits and usable action format before continuing. Check Low on two neutral projects with comprehension, development and diagnostics. Require six valid executions, at least five complete successes, at least one success per category and a review of instructions, convention adherence and failures. Record the review as a UTF-8 JSON file under restricted custody.
 
     {"seal":"SEAL","reviewer":"reviewer identifier","decision":"qualified","reason":"document the evidence and limitations"}
 
-If Low fails for systematic reasoning limitations, document that finding with decision systematic_limitation and the failed Low seal. Only with spending approval register calibration --effort medium --review LOW.json and run the fresh neutral variants. Apply the same pass rule. Stop if Medium fails. Resolve infrastructure errors separately. Never adjust effort in response to competitor scores. Use the successful effort and review for the entire series.
+If Low fails for systematic reasoning limitations, document that finding with decision systematic_limitation and the failed Low seal. On a documented systematic limitation register calibration --effort medium --review LOW.json and run the fresh neutral variants. Apply the same pass rule. Stop if Medium fails. Resolve infrastructure errors separately. Never adjust effort in response to competitor scores. Use the successful effort and review for the entire series.
 
-    python -m campaigns.operator --archive $db register competitor --effort low --review REVIEW.json
+    python -m campaigns.operator --archive $db --mirror $mirror register competitor --effort low --review REVIEW.json
     python -m publication.analysis $db PLAN --baseline
     python -m campaigns.operator --archive $db status PLAN
-    python -m campaigns.operator --archive $db dispatch PLAN --authorize PLAN --max-runs 5 --inference-usd 75
+    python -m campaigns.operator --archive $db --mirror $mirror dispatch PLAN --authorize PLAN --max-runs 5
 
-Use the new competitor plan in all three follow-up commands. The baseline command inventories the clean sources once before agent work. Record the evidence digest. Repeat bounded dispatches until sealed under the approved cumulative ledger. A block allowance resets per invocation. Stop on review, budget pressure, credential failures, leakage, drift, missing evidence or an unexpected measurement. A valid failed solution consumes its slot. After documented review of a recoverable invalid attempt, supply --replace RECEIPT with exactly one additional run and its funding. One replacement maximum. An exhausted invalid slot leaves the population incomplete. Isolation and task incidents stop the series. A start without a receipt blocks resumption. Preserve partial data, provider charges and incident evidence, retire that interrupted plan and obtain review of a new plan before proceeding. Never delete a pin, silently rerun a slot or infer zero spending from missing telemetry.
+Use the new competitor plan in all three follow-up commands. The baseline command inventories the clean sources once before agent work. Record the evidence digest. Repeat bounded dispatches until sealed under the approved cumulative ledger. The maximum slot count resets per invocation. Stop on review, budget pressure, credential failures, leakage, drift, missing evidence or an unexpected measurement. A valid failed solution consumes its slot. After documented review of a recoverable invalid attempt, supply --replace RECEIPT with exactly one additional run under the same included capacity. One replacement maximum. An exhausted invalid slot leaves the population incomplete. Isolation and task incidents stop the series. A start without a receipt blocks resumption. Preserve partial data, provider charges and incident evidence, retire that interrupted plan and obtain review of a new plan before proceeding. Never delete a pin, silently rerun a slot or infer zero spending from missing telemetry.
 
 ## Review and preservation
 
@@ -60,14 +61,12 @@ Use UTF-8 redirection. Copy only the template object from analysis.json into COD
 
 For future releases check every cell against a fully specified target first. Keep continuity evidence current through the last comparison. Register only expired intersections via --profiles and --tasks (Cartesian product, separate registrations for irregular sets). Withhold comparative claims across incompatible series. Prefer deterministic structural checks before funding agent work. When a permitted future Fortress treatment diverges despite certification, link each variant and cost to the corresponding rule, classify the cause, and state the predicted benefit, tradeoffs and disconfirming result before amending. Retain the old treatment. Re-evaluate the original case and separately unseal an unseen reserve under a new registration, with identical controls for both versions. Report adverse effects and retire used holdouts. If uncertainty matters, preregister another balanced block with a fixed maximum and report both waves separately.
 
-## Resource estimate
+## Subscription resources and timing
 
-The [settings](settings.json) use a planning tariff of $8 regular input, $0.40 cached reads, $10 writes and $40 output per million tokens. Recheck the [model tariff](https://developers.openai.com/api/docs/models/gpt-6.3-astra) and cache semantics before registration. An illustrative 500,000 ordinary input and 50,000 output tokens cost $6 per run, or $480 for 80 runs before allocation. This scenario is arithmetic, not observed consumption.
+Use 900, 1800, 3600 and 1800 seconds respectively for comprehension, development, modification and diagnostics. These maxima apply equally to future comparable treatments. No agent sees an earlier response from a different session. A deadline without a submission is a valid timeout. A timely complete submission stands when further work hits the deadline. Record worker cleanup and deadline overruns explicitly. Judge only after closing the model session. The total initial ceilings are 2.5 hours for six neutral slots and 45 hours across 80 competitor slots. Medium, if qualified for reconsideration, adds 2.5 hours.
 
-| Phase | Initial slots | Inference reservation | Agent hours at limit |
-|---|---:|---:|---:|
-| Low calibration | 6 | $90 | 6 |
-| Optional Medium | 6 | $90 | 6 |
-| Competitor series | 80 | $1,200 | 80 |
+Use at most four concurrent sessions per randomized batch on the qualified 24-core host with 32 logical CPUs and 31 GiB Docker memory. Each session can have at most one 2-CPU, 2 GiB worker. Finish in-flight slots before pausing for review. Keep at least 5% included capacity in reserve before each turn. Stop when billing status or isolation cannot be established. Never automatically retry a completed attempt.
 
-One additional invalid-run replacement per slot would double the relevant reservation. The maximum including both calibrations and every replacement is $2,760 and 184 agent hours. Use an external spending control. Reserve 2 CPUs and 2 GiB for one worker plus engine, controller and OS headroom. Hidden verification is separate. Budget up to three 180-second commands per submission for three submissions on each writing run, up to 27 minutes per such slot plus provisioning and archive I/O. The initial competitor workload therefore allows 80 agent hours plus up to 27 verification command hours for 60 writing slots. At the declared allocation proxy of $0.36/hour this totals $38.52 before orchestration, storage, transfer and review labor. Start with 50 GiB free per evidence copy, re-estimate from unique stored bytes during calibration and extend before exhaustion. This is a provisioning assumption. Price retention by measured GiB-months, replication, requests and retrieval. Budget two independent coding passes over at most 120 distinct first/final writing snapshots plus adjudication. At 15 minutes per pass that is 60 reviewer hours before disputes and evidence audit.
+Registration and dispatch require a second local volume with a distinct disk number. Mirror all objects and pins synchronously before the primary write. Use a separate restricted restoration for verification. Retain independent root identities and protect evidence from deletion. Local replication covers disk failure only. The same operator can still alter both disks.
+
+In subscription reports, monetary fields based on settings.json are hypothetical API-equivalent and allocation estimates in nanodollars. No marginal subscription price is attributed. The frozen [tariff reference](https://developers.openai.com/api/docs/models/gpt-6.3-astra) assumes the ordinary context tier. Withhold estimates outside its applicable range or on incomplete usage. Distinguish shared account utilization from the measured token ledger. Publish nothing without separate review.

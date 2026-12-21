@@ -1,30 +1,10 @@
-"""Responses API transport. Qualification uses injected replies, never an account."""
-import json
-import os
-import urllib.request
-
-from campaigns.archive import canonical
-
-
+"""Synthetic Responses fixtures only. The former network transport is disabled."""
 class ProviderError(RuntimeError):
     pass
 
 
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self,*args):
-        return None
-
-
-def post(payload,timeout):
-    request=urllib.request.Request('https://api.openai.com/v1/responses', data=canonical(payload),
-                  headers={'Content-Type':'application/json',
-                           'Authorization':'Bearer '+os.environ['OPENAI_API_KEY']})
-    try:
-        with urllib.request.build_opener(NoRedirect()).open(
-                request,timeout=timeout) as response:
-            return json.load(response)
-    except (OSError,ValueError) as exc:
-        raise ProviderError('unconfirmed provider request') from exc
+def post(*args,**kwargs):
+    raise PermissionError('separately billed inference disabled')
 
 
 def normalize(response,tariff):

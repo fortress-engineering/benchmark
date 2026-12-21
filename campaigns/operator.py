@@ -9,7 +9,8 @@ from campaigns.archive import Archive, canonical
 from campaigns.plans import inspect_plan, freeze, now
 from campaigns.registration import preview, configure
 from campaigns.scheduler import dispatch, admission, pending
-from execution.provider import post
+from execution.subscription import Codex
+from campaigns.replica import Replicated
 from suite.judge import Judge
 from suite.pack import ROOT
 
@@ -32,7 +33,8 @@ def manifest(store, phase):
 
 
 def operate(args):
-    store=Archive(args.archive)
+    store=(Replicated(args.archive,args.mirror) if args.action in ('dispatch','register')
+           else Archive(args.archive))
     if args.action in ('preview','register'):
         definition=subset(configure(store,args.phase,args.effort,args.private),
                           args.profiles,args.tasks)
@@ -63,10 +65,8 @@ def operate(args):
     current=configure(store,definition['kind'],effort,args.private)
     if subset(current,definition['profiles'],definition['tasks'])!=definition:
         raise ValueError('environment or research inputs changed')
-    if not os.getenv('OPENAI_API_KEY'):
-        raise PermissionError('provider access unavailable')
-    return dispatch(store,args.plan,Judge(store),post,maximum=args.max_runs,
-                    allowance=args.inference_usd*10**9,authorization=args.authorize,
+    return dispatch(store,args.plan,Judge(store),Codex,maximum=args.max_runs,
+                    authorization=args.authorize,
                     replacement_for=args.replace)
 
 
@@ -74,6 +74,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--archive',type=Path,default=ROOT/'.private/store')
     parser.add_argument('--private',type=Path,default=ROOT/'.private')
+    parser.add_argument('--mirror',type=Path)
     actions=parser.add_subparsers(required=True,dest='action')
     for action in ('preview','register'):
         command=actions.add_parser(action)
@@ -88,7 +89,6 @@ def main():
     run.add_argument('plan')
     run.add_argument('--authorize',required=True)
     run.add_argument('--max-runs',type=int,required=True)
-    run.add_argument('--inference-usd',type=int,required=True)
     run.add_argument('--replace')
     print(canonical(operate(parser.parse_args())).decode())
 

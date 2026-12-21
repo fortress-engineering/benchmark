@@ -56,23 +56,51 @@ def pending(store,key,plan,definition):
             previous=claim
 
 
-def dispatch(store,key,judge,transport,*,maximum,allowance,authorization=None,
+def dispatch(store,key,judge,transport,*,maximum,authorization=None,
              replacement_for=None):
     plan,definition=inspect_plan(store,key)
-    if type(maximum)!=int or maximum<1 or type(allowance)!=int or allowance<1:
+    if type(maximum)!=int or maximum<1:
         raise ValueError('require positive block limits')
-    import json
-    resources=json.loads(store.read(definition['common']['resources']))
-    limit=resources['inference_nusd']
+    if definition['kind']!='synthetic' and maximum>1:
+        from concurrent.futures import ThreadPoolExecutor
+        from execution.subscription import Codex
+        if transport is not Codex or authorization!=key:
+            raise PermissionError('unauthorized transport')
+        todo=list(pending(store,key,plan,definition))
+        completed=[]
+        while todo and len(completed)<maximum:
+            batch=todo[:min(4,maximum-len(completed))]
+            if batch[0][2] and replacement_for!=batch[0][2]:
+                return dict(state='review',invalid=batch[0][2],receipts=completed)
+            if batch[0][2]:
+                batch=batch[:1]
+            else:
+                batch=batch[:next((i for i,x in enumerate(batch) if x[2]),len(batch))]
+            with ThreadPoolExecutor(max_workers=len(batch)) as pool:
+                jobs=[pool.submit(execute_slot,store,key,i,r,judge,transport,authorization)
+                      for i,r,_ in batch]
+            invalid=[]
+            for (i,r,_),job in zip(batch,jobs,strict=True):
+                claim=job.result()
+                completed.append(claim)
+                row,_=verify_receipt(store,claim,expected(key,plan,definition,i,r),
+                                     definition,plan['slots'][i])
+                if not row['valid']:
+                    invalid.append(claim)
+            todo=todo[len(batch):]
+            if invalid:
+                return dict(state='review',invalid=invalid,receipts=completed)
+        if todo:
+            return dict(state='block_limit',receipts=completed,next_slot=todo[0][0])
+        return dict(state='sealed',seal=seal(store,key),receipts=completed)
     completed=[]
     for index,retry,previous in pending(store,key,plan,definition):
-        if len(completed)>=maximum or allowance<limit:
+        if len(completed)>=maximum:
             return dict(state='block_limit',receipts=completed,next_slot=index)
         if previous is not None and previous!=replacement_for:
             return dict(state='review',invalid=previous,receipts=completed)
         claim=execute_slot(store,key,index,retry,judge,transport,authorization)
         completed.append(claim)
-        allowance-=limit
         spec=expected(key,plan,definition,index,retry)
         row,_=verify_receipt(store,claim,spec,definition,plan['slots'][index])
         if not row['valid']:

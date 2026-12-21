@@ -104,7 +104,16 @@ def summarize(run):
     cost = total([billing['inference_nusd'],run['compute_nusd'],run['tool_nusd']])
     resources = duration(run['elapsed_ms'],run['spans'])
     reads = [p for t in run['tools'] for p in t['paths_read']]
-    return dict(schema='run/1', id=run['id'], cell=run['cell'], valid=outcome in VALID,
+    if run.get('subscription') and (outcome in INVALID or not run['requests']):
+        cost=None
+    if run.get('outside_tariff'):
+        cost=None
+        billing['inference_nusd']=None
+    if run.get('incomplete_usage'):
+        cost=None
+        billing.update({k:None for k in (*FIELDS,'inference_nusd','invocations')})
+    return dict(schema='run/1', cost_basis=('estimated_api_equivalent' if run.get('subscription') else 'fixture'),
+                actual_subscription_nusd=None, review_ms=run.get('review_ms'), id=run['id'], cell=run['cell'], valid=outcome in VALID,
                 outcome=outcome, accepted=success, submissions=len(attempts),
                 corrections=max(0,len(attempts)-1),
                 first_accepted=bool(attempts and attempts[0]['accepted']),

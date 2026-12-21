@@ -28,7 +28,7 @@ class Schedule(unittest.TestCase):
 
     def test_neutral_gate(self):
         self.assertEqual(preview(self.store,self.neutral)['slots'],6)
-        self.assertEqual(preview(self.store,self.neutral)['planned_inference_cap_usd'],90)
+        self.assertEqual(preview(self.store,self.neutral)['planned_agent_hours'],2.5)
         with self.assertRaises(ValueError):
             subset(self.neutral,['studio'],None)
         admission(self.store,self.neutral,None)
@@ -62,16 +62,16 @@ class Schedule(unittest.TestCase):
         key=freeze(self.store,smaller,fingerprint('failure'))
         def fail(payload,timeout):
             raise ProviderError('simulated outage')
-        result=dispatch(self.store,key,self.judge,fail,maximum=2,allowance=30*10**9)
+        result=dispatch(self.store,key,self.judge,fail,maximum=2)
         self.assertEqual(result['state'],'review')
-        wait=dispatch(self.store,key,self.judge,fail,maximum=1,allowance=15*10**9)
+        wait=dispatch(self.store,key,self.judge,fail,maximum=1)
         self.assertEqual(wait['receipts'],[])
         self.assertEqual(wait['invalid'],result['invalid'])
         script=Script([dict(action='finish',answer='{}')]*2)
         def fixture(payload,timeout):
             response=script(payload,timeout)
             return dict(response,model=payload['model'])
-        done=dispatch(self.store,key,self.judge,fixture,maximum=2,allowance=30*10**9,
+        done=dispatch(self.store,key,self.judge,fixture,maximum=2,
                       replacement_for=wait['invalid'])
         data=report(self.store,done['seal'])
         self.assertEqual(len(data['rows']),3)
@@ -99,17 +99,17 @@ class Schedule(unittest.TestCase):
         script=Script(steps)
         def fixture(payload,timeout):
             return dict(script(payload,timeout),model=payload['model'])
-        block=dispatch(self.store,key,self.judge,fixture,maximum=6,allowance=14*10**9)
-        self.assertEqual(block['receipts'],[])
-        first=dispatch(self.store,key,self.judge,fixture,maximum=2,allowance=30*10**9)
+        with self.assertRaises(ValueError):
+            dispatch(self.store,key,self.judge,fixture,maximum=0)
+        first=dispatch(self.store,key,self.judge,fixture,maximum=2)
         self.assertEqual(first['next_slot'],2)
-        final=dispatch(self.store,key,self.judge,fixture,maximum=4,allowance=60*10**9)
+        final=dispatch(self.store,key,self.judge,fixture,maximum=4)
         self.assertEqual(final['state'],'sealed')
         result=report(self.store,final['seal'])
         self.assertEqual(result['kind'],'synthetic')
         self.assertTrue(qualify(result['rows']))
         self.assertTrue(all(row['accepted'] for row in result['rows']))
-        duplicate=dispatch(self.store,key,self.judge,fixture,maximum=1,allowance=15*10**9)
+        duplicate=dispatch(self.store,key,self.judge,fixture,maximum=1)
         self.assertEqual(duplicate['receipts'],[])
         self.assertEqual(duplicate['seal'],final['seal'])
 
