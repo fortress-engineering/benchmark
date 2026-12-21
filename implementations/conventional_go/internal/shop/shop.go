@@ -61,7 +61,14 @@ func (s *Store) Apply(c Command) string {
 		if !found {
 			return "unknown_product"
 		}
-		if c.Units < 1 || c.Units > 1000000-p.Stock {
+		// Outstanding orders can still be cancelled or returned.
+		received := p.Stock
+		for _, order := range s.Orders {
+			if order.SKU == c.SKU && order.Status != "cancelled" && order.Status != "returned" {
+				received += order.Units
+			}
+		}
+		if c.Units < 1 || c.Units > 1000000-received {
 			return "invalid"
 		}
 		p.Stock += c.Units

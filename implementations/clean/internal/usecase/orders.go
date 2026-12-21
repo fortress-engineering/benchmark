@@ -1,0 +1,102 @@
+package usecase
+
+import "orders/internal/entity"
+
+type Book struct {
+	Prices, Receipts map[string]int
+	Accounts         map[string]bool
+	Sales            map[string]entity.Sale
+	Audit            []Event
+}
+type Gateway interface {
+	Load() Book
+	Save(Book)
+}
+type Output interface{ Present(string, State) error }
+type Interactor struct{ Gateway Gateway }
+
+func (i Interactor) Execute(c Command, out Output) error {
+	b := i.Gateway.Load()
+	code := b.process(c)
+	if code == "ok" && c.Op != "report" {
+		i.Gateway.Save(b)
+	}
+	return out.Present(code, b.project())
+}
+func (b Book) project() State {
+	s := Empty()
+	s.Customers = b.Accounts
+	s.History = b.Audit
+	for key, price := range b.Prices {
+		s.Products[key] = Product{price, b.Receipts[key]}
+	}
+	for key, v := range b.Sales {
+		s.Orders[key] = Order{v.Buyer, v.Item, v.Quantity, v.Charge, v.Phase}
+		p := s.Products[v.Item]
+		p.Stock -= v.Committed()
+		s.Products[v.Item] = p
+		s.Revenue += v.Captured()
+	}
+	return s
+}
+func (b *Book) process(c Command) string {
+	switch c.Op {
+	case "report":
+		return "ok"
+	case "account":
+		if c.Customer == "" {
+			return "invalid"
+		}
+		b.Accounts[c.Customer] = c.Active
+	case "list":
+		if c.Price < 1 || c.Price > 1000000 || c.SKU == "" {
+			return "invalid"
+		}
+		b.Prices[c.SKU] = c.Price
+	case "restock":
+		if _, ok := b.Prices[c.SKU]; !ok {
+			return "unknown_product"
+		}
+		if c.Units < 1 || c.Units > 1000000-b.Receipts[c.SKU] {
+			return "invalid"
+		}
+		b.Receipts[c.SKU] += c.Units
+	case "place":
+		return b.checkout(c)
+	case "pay", "ship", "cancel", "return":
+		sale, ok := b.Sales[c.ID]
+		if !ok {
+			return "unknown_order"
+		}
+		old := sale.Captured()
+		if code := sale.Change(c.Op, c.Declined); code != "ok" {
+			return code
+		}
+		b.Sales[c.ID] = sale
+		b.Audit = append(b.Audit, Event{c.ID, c.Op, sale.Captured() - old})
+	default:
+		return "unknown_operation"
+	}
+	return "ok"
+}
+func (b *Book) checkout(c Command) string {
+	if c.Units <= 0 || c.Units > 10000 || c.ID == "" {
+		return "invalid"
+	}
+	if _, ok := b.Sales[c.ID]; ok {
+		return "duplicate"
+	}
+	if !b.Accounts[c.Customer] {
+		return "inactive"
+	}
+	price, ok := b.Prices[c.SKU]
+	if !ok {
+		return "unknown_product"
+	}
+	if b.project().Products[c.SKU].Stock < c.Units {
+		return "shortage"
+	}
+	b.Sales[c.ID] = entity.Reserve(c.Customer, c.SKU, c.Units, price)
+	b.Audit = append(b.Audit, Event{c.ID, "place", 0})
+	return "ok"
+}

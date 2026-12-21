@@ -9,6 +9,6 @@ Run `python -m unittest discover -v -s verification` from the root with Python 3
 
 ## Readiness checkpoint
 
-The first clean and missing-refund controls and Linux isolation smoke passed. Next establish the independent business contract and complete stateful verification including stock limits across refunds, restart and migration, then qualify conventional Go, hexagonal, clean and domain-driven implementations. The previous architecture proposed HTTP and PostgreSQL for the final service. The stream protocol currently exercises the domain only.
+All four Go profiles pass the 220 synthetic core sessions in application/contract.md and evaluation/scenarios.py, including stock limits across refunds. See research/profiles.md for scope. The missing-refund control and Linux isolation smoke passed. Next extend to durable service behavior, restart, migration and concurrency, then verify full parity and review profile fidelity. The previous architecture proposed HTTP and PostgreSQL for the final service. The stream protocol currently exercises the domain only.
 
 Outstanding work includes research and profile review, frozen concealed assignments for four categories and holdouts, intrinsic and development metrics with definitions, isolated editable agent orchestration and simulated provider accounting, durable evidence and historical compatibility, reporting, operator procedure, integration and independent readiness audit. Keep model calibration deferred. Fortress remains excluded until engineering-ready 1.0 RC.
