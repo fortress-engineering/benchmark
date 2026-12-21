@@ -89,12 +89,12 @@ class Archive:
 
     def pin(self, namespace, slot, key):
         self.read(key)
-        if namespace not in ('plan', 'receipt', 'seal', 'correction'):
+        if namespace not in ('plan', 'start', 'receipt', 'seal', 'correction'):
             raise ValueError('unknown namespace')
         self.install(self.root/'refs'/namespace/check_id(slot), key.encode())
 
     def lookup(self, namespace, slot):
-        if namespace not in ('plan', 'receipt', 'seal', 'correction'):
+        if namespace not in ('plan', 'start', 'receipt', 'seal', 'correction'):
             raise ValueError('unknown namespace')
         path = self.root/'refs'/namespace/check_id(slot)
         return check_id(path.read_text(encoding='ascii'))

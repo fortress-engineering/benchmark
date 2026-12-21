@@ -41,7 +41,13 @@ def audit_run(store, run, spec, definition, slot):
         result = evaluate(rubric['criteria'],verdict['observations'],None,run['elapsed_ms'])
         if result['accepted'] is not attempt['accepted']:
             raise ValueError('acceptance contradiction')
-    return summarize(run)
+    row = summarize(run)
+    if run.get('controller')=='runner/1':
+        from execution.audit import reconcile
+        row.update(reconcile(store,run,definition,slot))
+    elif definition['kind']!='synthetic':
+        raise ValueError('missing controller evidence')
+    return row
 
 
 def receipt(store, key, index, replacement, run):
