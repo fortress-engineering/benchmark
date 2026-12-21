@@ -19,4 +19,3 @@ go run .
         reply = worker(src, ["sh", "-c", probe], '{"Op":"report"}\n')
         self.assertEqual(json.loads(reply), dict(Code="ok", State=dict(
             Products={}, Customers={}, Orders={}, History=[], Revenue=0)))
-

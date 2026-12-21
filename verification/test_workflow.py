@@ -30,4 +30,3 @@ class Workflow(unittest.TestCase):
             build()
             with self.assertRaisesRegex(ValueError, 'incorrect observation at 9 return'):
                 qualify(exe)
-

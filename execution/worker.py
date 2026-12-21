@@ -21,4 +21,3 @@ def worker(source: Path, command: list[str], data="", timeout=120):
     except subprocess.TimeoutExpired:
         subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=20)
         raise
-
