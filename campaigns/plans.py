@@ -26,7 +26,7 @@ def label(value):
 def verify_definition(store, definition):
     if set(definition) != {'schema','kind','common','profiles','tasks','bindings','limits'}:
         raise ValueError('incomplete or unknown research definition')
-    if definition['schema'] != 'definition/1' or definition['kind'] not in ('synthetic','competitor'):
+    if definition['schema'] != 'definition/1' or definition['kind'] not in ('synthetic','competitor','calibration'):
         raise ValueError('unknown research scope')
     profiles, tasks = definition['profiles'], definition['tasks']
     if not profiles or not tasks:

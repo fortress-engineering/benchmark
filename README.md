@@ -1,14 +1,27 @@
-# benchmark
-Reproducible benchmarks, comparative research, and historical performance evaluations of Fortress and alternative software engineering methodologies.
+# Fortress Engineering benchmark
 
-## Preparation status
+A reproducible study of software engineering practices. The initial question is whether independent agents can understand, extend, restructure and repair equivalent commercial applications under fixed conditions. Completion, cost and architectural variation remain separate outcomes.
 
-Development began at a952793. No scored campaigns are authorized. Only synthetic verification is permitted during preparation. Keep concealed assignments, keys, transcripts and patches outside this public Git history.
+**Prepared for authorization.** No live calibration, competitor measurements, Fortress evaluation or public results are included. Fortress admission stays closed until engineering readiness of its 1.0 release candidate and a reviewed protocol change.
 
-Run `python -m unittest discover -v -s verification` from the root with Python 3.13, Go 1.25.0 and Linux Docker. Preload the pinned Go and PostgreSQL images identified in execution/worker.py and verification/test_service.py. These checks exercise a serial JSON-lines order workflow and a synthetic mutation, plus a disposable worker with a read-only source mount. See [the service guide](application/service/README.md) for the PostgreSQL integration test. The qualification worker is limited to trusted synthetic inputs.
+## Research map
+
+| Responsibility | Authority |
+|---|---|
+| Reference behavior and treatments | [Order contract](application/contract.md), [profile selection and fidelity](research/profiles.md), [shared service](application/service/README.md) |
+| Assignment custody and independent judgment | [Concealed edition](suite/README.md) and [commitment](suite/commitment.json) |
+| Agent access and resource controls | [Isolated controller](execution/README.md) |
+| Structural observations, coding and statistics | [Measurement protocol](evaluation/README.md) |
+| Registration, execution and expenditure | [Operator procedure](campaigns/operations.md) |
+| Historical records, reuse and website interchange | [Archive and reporting](campaigns/README.md) |
 
 ## Readiness checkpoint
 
-All four Go profiles pass 289 synthetic sessions (3,436 commands each) against the independent ledger, including a trading day with scheduled expiry, order amendments, shipping holds and notification retries. Matched native tests and dependency checks live in the profiles and verification/test_profiles.py. See research/profiles.md for scope. The missing-refund control and Linux isolation smoke passed. All four profiles pass shared HTTP/PostgreSQL restart, migration, simultaneous reservation, write rollback and replay divergence controls.
+Preparation started at a952793. Run `python -m unittest discover -v -s verification` from the root with Python 3.13, Go 1.25.0 and Linux Docker. Preload the Go and PostgreSQL images pinned in execution/worker.py and verification/test_service.py. The public checkout skips three custody checks. Authorized custodians can follow the [private qualification steps](suite/README.md) without model credentials.
 
-The [versioned measurement protocol](evaluation/README.md) covers source inventory, architecture, outcomes, accounting and statistics. The [archive and reporting procedure](campaigns/README.md) covers freezing, receipt validation, corrections, selective requalification and offline website exports. Twenty synthetic checks cover these two areas. The [isolated controller](execution/README.md) passed a scripted edit, build, first failure, correction, independent evaluation and evidence rehearsal. The [sealed edition](suite/README.md) has 16 profile-task bindings and separate reserve material. Private positive controls and seeded defect checks passed. Next review profile fidelity, integrate the task-specific evaluators with plan construction and scheduling, and complete the operator procedure and independent readiness audit. Keep model calibration deferred. Fortress remains excluded until engineering-ready 1.0 RC.
+* The independent ledger covers 289 synthetic sessions and 3,436 commands per implementation. All four profiles passed the matched native, dependency, fidelity, HTTP/PostgreSQL recovery, rollback and replay checks. The refund mutation was detected.
+* Private checks covered all four comprehension keys, defective and pristine sources and positive solutions for the three writing assignments. The protected copies share a physical disk. Preserve an independent copy before live work.
+* The scripted rehearsal exercised cold builds, corrected submissions, six neutral fixtures, outage handling, replacement review, interrupted-run blocking, sealing, offline verification and tamper detection. The suite also checks cost accounting, eligibility, first and final convergence and corrections. These are instrument checks only.
+* Preview yields six neutral slots and 80 competitor slots in 16 cells. No model calls are required to verify preparation. The next decision is authorization of neutral Low calibration. Confirm custody, provider identity, tariff, observable billing fields and operator funding before proceeding. The live provider and actual model competence remain untested.
+
+This qualification used independent specifications, fixtures and checks within the project. External replication remains open. Report unfavorable evidence and incomplete populations alongside favorable observations. No result is a claim about an entire company, methodology or human development team.

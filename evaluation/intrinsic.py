@@ -90,7 +90,7 @@ def graph(nodes, edges):
 def inspect_go(root, paths, parser):
     if not paths:
         return {}
-    result = subprocess.run([str(parser.resolve())], cwd=root, input=json.dumps(paths), text=True,
+    result = subprocess.run([str(parser.resolve())], cwd=root, input=json.dumps(paths), encoding="utf-8",
                             capture_output=True, check=True, timeout=60)
     info = json.loads(result.stdout)
     if set(info) != set(paths):
@@ -135,7 +135,7 @@ def inspect_snapshot(root, parser):
     if go:
         if [p for p in records if PurePosixPath(p).name == 'go.mod'] != ['go.mod']:
             raise ValueError('one root go.mod required')
-        match = re.search(r'(?m)^module\s+([^\s"]+)', (root/'go.mod').read_text())
+        match = re.search(r'(?m)^module\s+([^\s"]+)', (root/'go.mod').read_text(encoding='utf-8'))
         if not match:
             raise ValueError('unrecognized Go module')
         module = match[1]

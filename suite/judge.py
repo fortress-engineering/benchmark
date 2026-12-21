@@ -122,7 +122,7 @@ class Judge:
         record('native',passed,go)
         record('new_test',passed and added and any(n not in key['tests'] and '/' not in n for n in names),
                dict(added=added,passed=names))
-        sessions=hidden['sessions']
+        sessions=hidden['sessions']+key.get('sessions',[])
         result,failed=probe(store,source,sessions)
         ref=store.save(result)
         for group in sorted({s['group'] for s in sessions}):

@@ -24,3 +24,14 @@ The additional public fixture in evaluation/fulfillment.py covers 68 sessions wi
 Each standalone project contains four matched Go behavior tests using its own application entry boundary. The external harness requires those tests to pass by name and checks the reference package graph against the intended direction. These are baseline-only checks. They do not restrict legitimate solution layout or act as hidden behavioral ground truth. The operator still needs to assess qualitative fidelity, including whether changed responsibilities are expressed naturally within each approach.
 
 The reference workload models one serial order desk with concurrent HTTP submission serialized by a shared durable transport. It supports complex interactions among inventory, sales, timing, payments and notification delivery, while bounding compilation and evidence costs. It does not model independent distributed services, real payment gateways or human teams. The trading fixture emphasizes interacting decisions over load volume because every request emits full state and replay stores exact replies. Use purpose-designed larger workloads for throughput, scale or distributed coordination research.
+
+## Edition 1 fidelity review
+
+This is a project-side source review with independent test oracles. No external endorsement or third-party sign-off is implied. The four designs meet the selected structural probes. [Boundary checks](../verification/test_profiles.py) enforce import direction. [Disposable probes](../verification/test_fidelity.py) exercise the following distinctions outside the treatment trees.
+
+* Conventional Go routes operations through shop.Store.Apply. Store.transition handles cancellation, stock restoration and compensation directly. The probe rejects double restoration. The shared store requires serial access.
+* Hexagonal core.New receives a Store and returns Commands. The probe replaces memory with an independent implementation of the account interaction. Core imports neither stream nor memory. The borrowed view still requires discipline.
+* Clean separates entity.Sale from usecase.Interactor, Gateway and Output. The probe checks capture and release directly on the entity, then exercises the test presenter in place of JSON. Book projection and gateway coordination remain application responsibilities.
+* Domain-driven sales.Order.Apply emits compensation and release information. warehouse.Item owns stock and guards capacity. The probe interacts with both aggregates and checks duplicate cancellation. Commerce coordinates them within one process. This tests tactical modeling only.
+
+A live stock balance and a balance projected from orders can incur different costs despite identical observable outputs. Shared transport and persistence are qualified separately and excluded from agent workspaces. Scope claims to that bounded core. Record changed treatment fidelity and any reviewer conflicts with each release.

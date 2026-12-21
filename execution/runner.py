@@ -43,8 +43,8 @@ def interact(ws,agent,messages,limits,started,spans,submissions):
         # tokenization. Enforce actual provider counts again after each response.
         reserve=len(canonical(messages))+128*len(messages)+1024
         allowance=min(limits['per_output'],limits['output']-used['output'])
-        predicted=reserve*max(agent.tariff.values())+allowance*agent.tariff['output']
-        if (reserve+used['input']>limits['input'] or allowance<16
+        predicted=reserve*max(agent.tariff[k] for k in ('uncached','cached','writes'))+allowance*agent.tariff['output']
+        if (reserve>260000 or reserve+used['input']>limits['input'] or allowance<16
                 or predicted+used['inference_nusd']>limits['inference_nusd']):
             return 'submitted' if submissions else 'timeout'
         begin=elapsed()
@@ -60,7 +60,7 @@ def interact(ws,agent,messages,limits,started,spans,submissions):
             raise ProviderError('missing billable usage')
         if elapsed()>=limits['elapsed_ms'] or any(usage[k]>limits[k] for k in
                                                      ('input','output','inference_nusd')):
-            return 'timeout'
+            return 'submitted' if submissions else 'timeout'
         try:
             request=json.loads(text)
         except ValueError:
@@ -81,7 +81,7 @@ def interact(ws,agent,messages,limits,started,spans,submissions):
             begin=elapsed()
             remaining=min(limits['command_ms'],limits['elapsed_ms']-begin)
             if remaining<=0:
-                return 'timeout'
+                return 'submitted' if submissions else 'timeout'
             try:
                 reply=ws.call(request,remaining/1000)
             finally:
@@ -100,7 +100,7 @@ def execute_slot(store,key,index,replacement,judge,transport,authorization=None)
     binding=d['bindings'][slot['profile']][slot['task']]
     common=d['common']
     if transport is post:
-        if d['kind']!='competitor' or authorization!=key:
+        if d['kind'] not in ('competitor','calibration') or authorization!=key:
             raise PermissionError('live calls require explicit plan-specific authorization')
     elif d['kind']!='synthetic':
         raise PermissionError('test transports are limited to synthetic plans')
