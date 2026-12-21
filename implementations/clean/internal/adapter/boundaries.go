@@ -9,7 +9,7 @@ import (
 type Memory struct{ book usecase.Book }
 
 func New() *Memory {
-	return &Memory{usecase.Book{Accounts: map[string]bool{}, Prices: map[string]int{}, Receipts: map[string]int{}, Sales: map[string]entity.Sale{}, Audit: []usecase.Event{}}}
+	return &Memory{usecase.Book{Audience: map[string]bool{}, Outbox: map[string]entity.Delivery{}, Accounts: map[string]bool{}, Prices: map[string]int{}, Receipts: map[string]int{}, Sales: map[string]entity.Sale{}, Audit: []usecase.Event{}}}
 }
 func (m *Memory) Load() usecase.Book  { return m.book }
 func (m *Memory) Save(b usecase.Book) { m.book = b }

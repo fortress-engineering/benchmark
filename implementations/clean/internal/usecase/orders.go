@@ -3,6 +3,9 @@ package usecase
 import "orders/internal/entity"
 
 type Book struct {
+	Day              int
+	Audience         map[string]bool
+	Outbox           map[string]entity.Delivery
 	Prices, Receipts map[string]int
 	Accounts         map[string]bool
 	Sales            map[string]entity.Sale
@@ -25,12 +28,26 @@ func (i Interactor) Execute(c Command, out Output) error {
 }
 func (b Book) project() State {
 	s := Empty()
+	s.Day = b.Day
+	s.Subscriptions = b.Audience
+	s.Deadlines = map[string]int{}
+	s.Holds = map[string]bool{}
+	s.Notices = map[string]Notice{}
+	for id, d := range b.Outbox {
+		s.Notices[id] = Notice{d.Recipient, d.Tries, d.Status()}
+	}
 	s.Customers = b.Accounts
 	s.History = b.Audit
 	for key, price := range b.Prices {
 		s.Products[key] = Product{price, b.Receipts[key]}
 	}
 	for key, v := range b.Sales {
+		if v.Held {
+			s.Holds[key] = true
+		}
+		if v.Due > 0 {
+			s.Deadlines[key] = v.Due
+		}
 		s.Orders[key] = Order{v.Buyer, v.Item, v.Quantity, v.Charge, v.Phase}
 		p := s.Products[v.Item]
 		p.Stock -= v.Committed()
@@ -41,6 +58,12 @@ func (b Book) project() State {
 }
 func (b *Book) process(c Command) string {
 	switch c.Op {
+	case "subscribe", "deliver", "retry":
+		return b.communicate(c)
+	case "advance":
+		return b.expire(c.Day)
+	case "schedule", "amend", "hold", "release":
+		return b.revise(c)
 	case "report":
 		return "ok"
 	case "account":
@@ -71,6 +94,9 @@ func (b *Book) process(c Command) string {
 		old := sale.Captured()
 		if code := sale.Change(c.Op, c.Declined); code != "ok" {
 			return code
+		}
+		if c.Op == "ship" && b.Audience[sale.Buyer] {
+			b.Outbox[c.ID] = entity.Delivery{Recipient: sale.Buyer}
 		}
 		b.Sales[c.ID] = sale
 		b.Audit = append(b.Audit, Event{c.ID, c.Op, sale.Captured() - old})

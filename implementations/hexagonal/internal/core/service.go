@@ -5,6 +5,11 @@ package core
 type Commands interface{ Handle(Command) (string, State) }
 type Store interface {
 	View() State
+	Schedule(string, int)
+	SetDay(int)
+	Hold(string, bool)
+	Subscribe(string, bool)
+	SaveNotice(string, Notice)
 	Account(string, bool)
 	Product(string, Product, int)
 	Received(string) int
@@ -21,6 +26,12 @@ func (s service) execute(c Command) string {
 	data := s.store.View()
 	p, listed := data.Products[c.SKU]
 	switch c.Op {
+	case "schedule", "hold", "release", "amend":
+		return s.revise(c, data)
+	case "advance":
+		return s.expire(c.Day, data)
+	case "subscribe", "deliver", "retry":
+		return s.outbox(c, data)
 	case "report":
 		return "ok"
 	case "account":
@@ -59,10 +70,7 @@ func (s service) execute(c Command) string {
 		if p.Stock < c.Units {
 			return "shortage"
 		}
-		amount := p.Price * c.Units
-		if c.Units >= 10 {
-			amount = (9*amount + 5) / 10
-		}
+		amount := quote(p, c.Units)
 		s.store.Commit(Order{c.Customer, c.SKU, c.Units, amount, "reserved"}, Event{c.ID, c.Op, 0}, -c.Units)
 	case "ship", "cancel", "return", "pay":
 		return s.advance(c, data)
@@ -101,6 +109,16 @@ func (s service) advance(c Command, d State) string {
 			event.Amount = -order.Total
 		}
 	}
+	if next == "shipped" {
+		if d.Holds[c.ID] {
+			return "held"
+		}
+		if d.Subscriptions[order.Customer] {
+			s.store.SaveNotice(c.ID, Notice{Customer: order.Customer, Status: "pending"})
+		}
+	}
+	s.store.Schedule(c.ID, 0)
+	s.store.Hold(c.ID, false)
 	order.Status = next
 	s.store.Commit(order, event, stock)
 	return "ok"

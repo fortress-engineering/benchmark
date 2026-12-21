@@ -32,3 +32,13 @@ func (i *Item) Release(n int) {
 	}
 	i.held -= n
 }
+
+func (i *Item) Adjust(delta int) bool {
+	if delta > 0 {
+		return i.Hold(delta)
+	}
+	if delta < 0 {
+		i.Release(-delta)
+	}
+	return true
+}

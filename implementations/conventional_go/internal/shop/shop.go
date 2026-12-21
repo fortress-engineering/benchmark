@@ -23,8 +23,11 @@ type Store struct {
 	Orders    map[string]Order
 	History   []Event
 	Revenue   int
+	Operations
 }
 type Command struct {
+	Day      int
+	Failed   bool
 	Op       string
 	ID       string
 	Customer string
@@ -36,12 +39,16 @@ type Command struct {
 }
 
 func New() *Store {
-	return &Store{Products: map[string]Product{}, Customers: map[string]bool{}, Orders: map[string]Order{}, History: []Event{}}
+	return &Store{Products: map[string]Product{}, Customers: map[string]bool{}, Orders: map[string]Order{}, History: []Event{}, Operations: Operations{Deadlines: map[string]int{}, Holds: map[string]bool{}, Subscriptions: map[string]bool{}, Notices: map[string]Notice{}}}
 }
 
 // Apply executes one command at a time. Rejections never change the store.
 func (s *Store) Apply(c Command) string {
 	switch c.Op {
+	case "advance", "schedule", "amend", "hold", "release":
+		return s.fulfill(c)
+	case "subscribe", "deliver", "retry":
+		return s.notify(c)
 	case "report":
 		return "ok"
 	case "account":
@@ -90,10 +97,7 @@ func (s *Store) Apply(c Command) string {
 		if p.Stock < c.Units {
 			return "shortage"
 		}
-		total := p.Price * c.Units
-		if c.Units >= 10 {
-			total = (total*90 + 50) / 100
-		}
+		total := quote(p.Price, c.Units)
 		p.Stock -= c.Units
 		s.Products[c.SKU] = p
 		s.Orders[c.ID] = Order{c.Customer, c.SKU, c.Units, total, "reserved"}
@@ -126,7 +130,13 @@ func (s *Store) transition(c Command) string {
 		if o.Status != "paid" {
 			return "conflict"
 		}
+		if s.Holds[c.ID] {
+			return "held"
+		}
 		o.Status = "shipped"
+		if s.Subscriptions[o.Customer] {
+			s.Notices[c.ID] = Notice{Customer: o.Customer, Status: "pending"}
+		}
 	case "cancel", "return":
 		if c.Op == "return" {
 			if o.Status != "shipped" {
@@ -146,8 +156,24 @@ func (s *Store) transition(c Command) string {
 		p.Stock += o.Units
 		s.Products[o.SKU] = p
 	}
+	delete(s.Deadlines, c.ID)
+	delete(s.Holds, c.ID)
 	s.Revenue += delta
 	s.Orders[c.ID] = o
 	s.History = append(s.History, Event{c.ID, c.Op, delta})
 	return "ok"
+}
+
+type Notice struct {
+	Customer string
+	Attempts int
+	Status   string
+}
+
+type Operations struct {
+	Day           int               `json:",omitempty"`
+	Deadlines     map[string]int    `json:",omitempty"`
+	Holds         map[string]bool   `json:",omitempty"`
+	Subscriptions map[string]bool   `json:",omitempty"`
+	Notices       map[string]Notice `json:",omitempty"`
 }

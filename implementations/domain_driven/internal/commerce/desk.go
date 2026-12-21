@@ -1,11 +1,14 @@
 package commerce
 
 import (
+	"orders/internal/notifications"
 	"orders/internal/sales"
 	"orders/internal/warehouse"
 )
 
 type Desk struct {
+	day     int
+	outbox  notifications.Outbox
 	members map[string]bool
 	stock   map[string]*warehouse.Item
 	sales   map[string]*sales.Order
@@ -13,7 +16,7 @@ type Desk struct {
 }
 
 func Open() *Desk {
-	return &Desk{map[string]bool{}, map[string]*warehouse.Item{}, map[string]*sales.Order{}, []Event{}}
+	return &Desk{0, notifications.New(), map[string]bool{}, map[string]*warehouse.Item{}, map[string]*sales.Order{}, []Event{}}
 }
 
 type Response struct {
@@ -24,6 +27,14 @@ type Response struct {
 func (d *Desk) Receive(c Command) Response {
 	code := d.execute(c)
 	state := Empty()
+	state.Day = d.day
+	state.Deadlines = map[string]int{}
+	state.Holds = map[string]bool{}
+	state.Subscriptions = d.outbox.Subscribed
+	state.Notices = map[string]Notice{}
+	for id, n := range d.outbox.Queue {
+		state.Notices[id] = Notice{n.Customer, n.Attempts, n.Status}
+	}
 	state.History = d.journal
 	for _, event := range d.journal {
 		state.Revenue += event.Amount
@@ -35,6 +46,12 @@ func (d *Desk) Receive(c Command) Response {
 		state.Products[sku] = Product{item.Price(), item.Available()}
 	}
 	for id, o := range d.sales {
+		if o.Due() > 0 {
+			state.Deadlines[id] = o.Due()
+		}
+		if o.Held() {
+			state.Holds[id] = true
+		}
 		state.Orders[id] = Order{o.Buyer(), o.Item(), o.Quantity(), int(o.Amount()), o.Stage()}
 	}
 	return Response{code, state}
@@ -42,6 +59,17 @@ func (d *Desk) Receive(c Command) Response {
 func (d *Desk) execute(c Command) string {
 	item := d.stock[c.SKU]
 	switch c.Op {
+	case "schedule", "amend", "hold", "release":
+		return d.revise(c)
+	case "advance":
+		return d.advance(c.Day)
+	case "subscribe":
+		if _, ok := d.members[c.Customer]; !ok {
+			return "unknown_customer"
+		}
+		d.outbox.Subscribe(c.Customer, c.Active)
+	case "deliver", "retry":
+		return d.outbox.Attempt(c.ID, c.Op == "retry", c.Failed)
 	case "account":
 		if c.Customer == "" {
 			return "invalid"
@@ -89,6 +117,9 @@ func (d *Desk) execute(c Command) string {
 		event, code := order.Apply(c.Op, c.Declined)
 		if code != "ok" {
 			return code
+		}
+		if event.Action == "ship" {
+			d.outbox.Shipped(c.ID, order.Buyer())
 		}
 		if event.Released > 0 {
 			d.stock[order.Item()].Release(event.Released)
