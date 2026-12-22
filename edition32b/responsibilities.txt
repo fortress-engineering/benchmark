@@ -1,0 +1,107 @@
+merchant
+proration order entitlement request return
+inspection collect confirm
+consignment label tender track shipment
+liquidity fund payout refund authorize void balance payment
+clearing send reconcile reverse
+discrepancies statement match correct line
+periods close book amend amendment
+
+warehouse
+capacity site restrict receive stock move
+quarantine dock inspect receipt
+reservations reserve cancel dispatch reservation
+corrections adjust adjustment
+
+supply
+vendor supplier suspend reinstate revise partner terms rescind agreement
+planning advance plan forecast survey
+competition solicit bid rank award withdraw tender
+appointments slot book terminate window purchase
+inbound arrive accept putaway quality inbound
+matching invoice resolve approve bill aging
+remittance remit clear
+
+sales
+credit customer block release account limit
+catalog rate tariff retire deal quota promotion pool
+quotation quote offer abandon
+fulfillment sale allocate recall cancel pick ship progress
+delivery route prove export
+receivables bill deposit apply allocation receipt receivable
+collection clock age chase review collection
+statements statement history
+
+service
+entitlement policy retire enroll transfer retiredevice device
+recalls recall lift bulletin
+diagnosis advance ticket diagnose cancel case
+estimation part remove estimate consent component
+appointments bench schedule reschedule capacity
+repair reserve install complete
+collections payment invoice release close
+recourse file assess appeal decide accept claim snapshot report
+
+plant
+engineering recipe ingredient approve standard revision
+capacity advance shift plan scrapplan load sheet
+material need slip secure consume input
+execution start pause resume finish disruption
+sampling sample verdict quality store
+genealogy sources trace
+costing variance post entry books report
+
+ledger
+chart group account freeze restore
+mandates center grant revoke budget allowance
+entries journal line redact detail preview void submit status
+allocation weights distribute split
+recognition attach source approve
+reporting trial close income historical
+amendments correction reverse chain
+
+fleet
+routing terminal lane embargo reopen path
+availability vehicle ground restore license schedule
+planning advance run withdraw trip
+custody freight cancel commit reserve load depart cargo
+temperature reading arrive climate
+acceptance unload handling test receive finish
+insurance cost claim settle economics seal statement
+
+subscription
+rates plan band seal withdraw price
+activation advance apply activate cancel change stop contract
+usage event adjust reading estimate
+billing bill renew terminate invoice
+cash deposit pay wallet
+disputes dispute resolve decision
+recognition earned export sealbook report
+
+assurance
+population advance incident scope authorize dismiss case
+containment hold isolate grade dispose custody
+outreach alert notice screen identify acknowledge noticeview
+escalation verify escalate compliance
+relief relief approve issue settle grant cost
+audit audit evidence close
+
+rental
+capital advance class acquire reserve commission value retire asset snapshot capital
+security rate renter insure deposit withdraw wallet
+booking find book extend cancel pickup booking calendar
+return return assess invoice
+liability pay settle lien performance
+maintenance inspect work secure install certify maintenance
+
+scheduler
+dag run task depend detach plan publish cancel progress impact
+staff lane pause resume register suspend reinstate
+dispatch advance next claim renew deliver job lease
+recovery fail reap redrive snapshot history
+
+count
+schedule advance policy register due open
+observations zone observe check resolve tally exposure
+approval submit investigate approve
+variance post abandon sheet classify seal report

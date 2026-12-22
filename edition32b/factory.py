@@ -1,0 +1,95 @@
+"""Independent examples for the manufacturing contract."""
+
+from .cases import w
+
+
+def f(op, ID="job", **kwargs):
+    return dict(Service="plant", Op=op, ID=ID, **kwargs)
+
+
+def planned():
+    return [
+        w("site", "A", Units=5000),
+        f("recipe", "v1", SKU="s", Units=8, Actor="designer", Format=1),
+        f("approve", "v1", Actor="designer"),
+        f("approve", "v1", Actor="checker"),
+        f("ingredient", "wire", Ref="v1", SKU="w", Units=2, Amount=20, Tax=333),
+        f("ingredient", "solder", Ref="v1", SKU="l", Units=1, Amount=10),
+        f("approve", "v1", Actor="checker"),
+        f("standard", "v1", Units=100),
+        f("shift", "slot", Site="A", Actor="team", Day=2, Units=1200, Amount=12),
+        f("plan", "temp", Ref="v1", Key="slot", Units=60, Day=3, Actor="planner"),
+        f("plan", Ref="v1", Key="slot", Units=100, Day=3, Actor="planner"),
+        f("scrapplan", "temp", Actor="planner"),
+        f("load", "slot"),
+        f("plan", Ref="v1", Key="slot", Units=100, Day=3, Actor="planner"),
+        f("recipe", "v2", SKU="s", Units=6, Actor="designer"),
+        f("ingredient", "new", Ref="v2", SKU="n", Units=1, Amount=10),
+        f("approve", "v2", Actor="checker"),
+        f("revision", "v1"),
+        f("revision", "v2"),
+        f("sheet", Version=1),
+        f("need"),
+        f("slip", "p", Ref="job", Key="wire", Units=200, Amount=18, Actor="lot"),
+        f("slip", "q", Ref="job", Key="wire", Units=8, Amount=21, Actor="other"),
+        f("slip", "q", Ref="job", Key="wire", Units=7, Amount=21, Actor="other"),
+        f("slip", "r", Ref="job", Key="solder", Units=100, Amount=11, Actor="lot"),
+        f("need"),
+        f("secure", "p"),
+    ]
+
+
+def manufacture(defects=1):
+    seq = planned() + [
+        w("receive", "w", SKU="w", Site="A", Units=207),
+        w("receive", "l", SKU="l", Site="A", Units=100),
+        f("secure", "p", Fault="lost"),
+        w("cancel", "M~p"),
+        f("secure", "p"),
+        f("consume", "p"),
+        f("secure", "q"),
+        f("secure", "r"),
+        f("advance", Day=2),
+        f("start", Actor="team"),
+        f("consume", "p", Fault="lost"),
+        f("consume", "p"),
+        f("input", "p"),
+        f("consume", "q"),
+        f("consume", "r"),
+        f("need"),
+        f("trace", "lot"),
+        f("sources"),
+        f("start", Actor="team"),
+        f("pause", Actor="team", Kind="power"),
+        f("advance", Day=5),
+        f("disruption"),
+        f("resume", Actor="team"),
+        f("resume", Actor="chief"),
+        f("disruption"),
+        f("finish", Actor="team", Units=98, Amount=810),
+        f("variance"),
+        f("sheet"),
+        f("sample", "a", Ref="job", Actor="qa", Units=20, Tax=0),
+        f("verdict", Actor="qa"),
+        f("verdict", Actor="chief"),
+        f("sample", "b", Ref="job", Actor="qa", Units=30, Tax=defects),
+        f("verdict", Actor="chief"),
+        f("quality"),
+        f("variance"),
+        f("trace", "lot"),
+        f("books", "b1", Site="A"),
+        f("store", Fault="lost"),
+        w("stock", Site="A", SKU="s"),
+        f("quality"),
+        f("store"),
+        f("quality"),
+        f("trace", "lot"),
+        f("post", "j", Ref="job", Actor="chief"),
+        f("post", "j", Ref="job", Actor="ledger"),
+        f("entry", "j"),
+        f("books", "b2", Site="A"),
+        f("report", "b1"),
+        f("report", "b2"),
+        f("report", "b1", Version=1),
+    ]
+    return seq
