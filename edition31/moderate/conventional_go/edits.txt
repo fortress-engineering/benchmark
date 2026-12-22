@@ -1,0 +1,16 @@
+internal/shop/shop.go
+trade.Service
+=>
+trade.Service
+trade.Finance
+@@ internal/shop/shop.go
+func (s *Store) Apply(c Command) string {
+	switch c.Op {
+=>
+func (s *Store) Apply(c Command) string {
+	switch c.Op {
+case "terms","suspend","rate":return s.terms(c.Op,c.Work)
+case "offer","revoke","bill":return s.offer(c.Op,c.Work)
+case "deposit","statement","closebooks":return s.bank(c.Op,c.Work)
+case "match","unmatch":return s.allocate(c.Op,c.Work)
+case "dispute","chase","forgive":return s.collect(c.Op,c.Work)

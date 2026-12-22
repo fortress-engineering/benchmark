@@ -1,0 +1,23 @@
+internal/shop/shop.go
+trade.Logistics
+=>
+trade.Logistics
+trade.Enterprise
+@@ internal/shop/shop.go
+func (s *Store) Apply(c Command) string {
+	switch c.Op {
+=>
+func (s *Store) Apply(c Command) string {
+	switch c.Op {
+case "grant","delegate","rescind":return s.access(c.Op,c.Work)
+case "vendor","blacklist":return s.supplier(c.Op,c.Work)
+case "source":return s.source(c.Work)
+case "award","abandon","tender","unload","reconcile":return s.contract(c.Op,c.Work)
+case "component","removecomponent":return s.parts(c.Op,c.Work)
+case "plan":return s.plan(c.Work)
+case "abortjob","startjob","complete":return s.job(c.Op,c.Work)
+case "tracebatch":return s.trace(c.Work)
+case "batch","attach","detach","certify":return s.batch(c.Op,c.Work)
+case "enqueue":return s.queue(c.Work)
+case "lease","ack","nack","reap","replay":return s.transport(c.Op,c.Work)
+case "audit":return s.audit(c.Work)

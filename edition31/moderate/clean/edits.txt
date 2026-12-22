@@ -1,0 +1,22 @@
+internal/usecase/messages.go
+trade.Service
+=>
+trade.Service
+	trade.Finance
+@@ internal/usecase/orders.go
+type Book struct {
+=>
+type Book struct {
+	Billing entity.Ledger
+@@ internal/usecase/orders.go
+s.Service = b.Exchanges.View()
+=>
+s.Service = b.Exchanges.View()
+	s.Finance = b.Billing.View()
+@@ internal/usecase/orders.go
+switch c.Op {
+=>
+switch c.Op {
+	case "terms", "suspend", "rate", "offer", "revoke", "bill", "deposit",
+		"match", "unmatch", "dispute", "chase", "forgive", "statement", "closebooks":
+		return b.billing(c)

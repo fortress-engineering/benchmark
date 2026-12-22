@@ -1,0 +1,17 @@
+internal/shop/shop.go
+trade.Finance
+=>
+trade.Finance
+trade.Logistics
+@@ internal/shop/shop.go
+func (s *Store) Apply(c Command) string {
+	switch c.Op {
+=>
+func (s *Store) Apply(c Command) string {
+	switch c.Op {
+case "depot","pause","inbound","count","isolate":return s.warehouse(c.Op,c.Work)
+case "move","arrive","divert":return s.transfer(c.Op,c.Work)
+case "pick","dispatch","releasepick":return s.picking(c.Op,c.Work)
+case "rma","receiveback","dispose":return s.returnParts(c.Op,c.Work)
+case "recall":return s.recall(c.Work)
+case "policy","forecast":return s.replenish(c.Op,c.Work)

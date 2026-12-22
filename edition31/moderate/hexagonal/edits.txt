@@ -1,0 +1,24 @@
+internal/core/messages.go
+trade.Service
+=>
+trade.Service
+trade.Finance
+@@ internal/core/service.go
+type Store interface {
+=>
+type Store interface {
+Credit
+Collections
+Books
+@@ internal/core/service.go
+switch c.Op {
+=>
+switch c.Op {
+case "terms","suspend","rate","offer","revoke":
+    return configureCredit(s.store,c.Op,c.Work,data)
+case "bill","deposit","match","unmatch","forgive":
+    return postEntry(s.store,c.Op,c.Work,data)
+case "dispute","chase":
+    return followUp(s.store,c.Op,c.Work,data)
+case "statement","closebooks":
+    return reconcile(s.store,c.Op,c.Work,data)

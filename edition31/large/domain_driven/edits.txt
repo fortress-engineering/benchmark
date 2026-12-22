@@ -1,0 +1,31 @@
+internal/commerce/messages.go
+trade.Finance
+=>
+trade.Finance
+trade.Logistics
+@@ internal/commerce/desk.go
+"orders/internal/warranty"
+=>
+"orders/internal/warranty"
+"orders/internal/spares"
+@@ internal/commerce/desk.go
+type Desk struct {
+=>
+type Desk struct {
+spares *spares.Network
+@@ internal/commerce/desk.go
+return &Desk{
+=>
+return &Desk{spares.Open(),
+@@ internal/commerce/desk.go
+state.Day = d.day
+=>
+state.Logistics = d.sparesReport()
+state.Day = d.day
+@@ internal/commerce/desk.go
+switch c.Op {
+=>
+switch c.Op {
+case "depot","pause","inbound","isolate","count","move","arrive","divert",
+    "pick","releasepick","dispatch","rma","receiveback","dispose","recall","policy","forecast":
+    return d.logistics(c)

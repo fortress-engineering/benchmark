@@ -1,0 +1,22 @@
+internal/usecase/messages.go
+trade.Finance
+=>
+trade.Finance
+	trade.Logistics
+@@ internal/usecase/orders.go
+type Book struct {
+=>
+type Book struct {
+	Spares entity.Inventory
+@@ internal/usecase/orders.go
+s.Finance = b.Billing.View()
+=>
+s.Finance = b.Billing.View()
+	s.Logistics = b.Spares.View()
+@@ internal/usecase/orders.go
+switch c.Op {
+=>
+switch c.Op {
+	case "depot", "pause", "inbound", "isolate", "count", "move", "arrive", "divert",
+		"pick", "releasepick", "dispatch", "rma", "receiveback", "dispose", "recall", "policy", "forecast":
+		return b.logistics(c)

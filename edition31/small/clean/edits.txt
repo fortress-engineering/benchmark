@@ -1,0 +1,32 @@
+internal/usecase/messages.go
+package usecase
+=>
+package usecase
+
+import "orders/internal/trade"
+@@ internal/usecase/messages.go
+type Command struct {
+=>
+type Command struct {
+	Work trade.Input
+@@ internal/usecase/messages.go
+type Operations struct {
+=>
+type Operations struct {
+	trade.Service
+@@ internal/usecase/orders.go
+type Book struct {
+=>
+type Book struct {
+	Exchanges entity.ExchangeLog
+@@ internal/usecase/orders.go
+s.Day = b.Day
+=>
+s.Service = b.Exchanges.View()
+	s.Day = b.Day
+@@ internal/usecase/orders.go
+switch c.Op {
+=>
+switch c.Op {
+	case "warrant", "validate", "replace", "withdraw":
+		return b.exchange(c)

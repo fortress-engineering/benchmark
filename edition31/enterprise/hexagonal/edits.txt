@@ -1,0 +1,36 @@
+internal/core/messages.go
+trade.Logistics
+=>
+trade.Logistics
+trade.Enterprise
+@@ internal/core/service.go
+type Store interface {
+=>
+type Store interface {
+Authority
+Sourcing
+Workshop
+Treasury
+ExportQueue
+@@ internal/core/service.go
+switch c.Op {
+=>
+switch c.Op {
+case "grant","delegate","rescind":
+    return permissions(s.store,c.Op,c.Work,data)
+case "vendor","blacklist":
+    return vendorTerms(s.store,c.Op,c.Work,data)
+case "source","award","tender","abandon","unload","reconcile":
+    return procureSpares(s.store,c.Op,c.Work,data)
+case "component","removecomponent":
+    return materials(s.store,c.Op,c.Work,data)
+case "plan","startjob","abortjob","complete":
+    return manufacture(s.store,c.Op,c.Work,data)
+case "tracebatch":
+    return trace(s.store,c.Work,data)
+case "batch","attach","detach","certify":
+    return settlement(s.store,c.Op,c.Work,data)
+case "enqueue","lease","ack","nack","reap","replay":
+    return exportBatch(s.store,c.Op,c.Work,data)
+case "audit":
+    return audit(s.store,c.Work,data)
