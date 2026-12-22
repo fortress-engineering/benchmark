@@ -71,13 +71,21 @@ Only the first complete onboarding block in A supports a separate predeclared
 `scope="onboarding"` checkpoint. That checkpoint remains blocked for
 comparisons. A is a feasibility study and cannot establish profile rankings.
 
-At closure the custodian records the complete checkpoint across all arms
-and scales. `sources` maps each position ID to a trial-result digest or
-`None` when no result exists.
+At closure the custodian reconstructs the full checkpoint across all arms
+and scales. The resulting record binds scored sources, cumulative neutral
+control reviews and incident decisions. A missing or withdrawn control
+blocks the closure. Independently review the complete record before sealing.
+A hand-built map of outcomes is insufficient.
 
 ```python
-close = db.save(dict(schema="measurement-close/1", study=study, stage=stage,
-                     scope=scope, sources=sources))
+from campaigns.study import reconcile as replay_wave
+from campaigns.archive import fingerprint
+
+record = replay_wave(db, study, stage, monitor=scope == "onboarding")
+if record["scope"] != scope:
+    raise ValueError("unexpected checkpoint scope")
+close = db.save(record)
+# Only after independent review of this exact closure.
 db.pin("seal", fingerprint([study, stage, scope]), close)
 ```
 
