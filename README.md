@@ -4,6 +4,10 @@ A reproducible study of software engineering practices. The initial question is 
 
 **Subscription execution.** This public tree contains the instruments and protocol. All measurements and private research material remain under restricted custody. Fortress admission stays closed until engineering readiness of its 1.0 release candidate and a reviewed protocol change.
 
+## Current research platform
+
+[Edition 2](edition2/README.md) defines the new measurement registry, experiments and offline qualification path. [Coverage](edition2/coverage.md) maps evidence requirements and activation gates. The sections below preserve the original subscription study. Neither series authorizes live runs or public release.
+
 ## Research map
 
 | Responsibility | Authority |

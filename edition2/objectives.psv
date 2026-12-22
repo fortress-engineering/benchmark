@@ -1,0 +1,69 @@
+id|dimension|formulas|challenge|truth|guardrails|alternative|objective
+STD-ID-001|P|resolved/references|move aliases and foreign IDs|entity ledger and consumer probes|collisions, external rejection, repair|opaque stable IDs|Identity continuity after relocation
+ARCH-DEPENDENCY-001|M|-unrelated_owners/accepted|cycle and equivalent joint component|effect map and diff|forwarders, extra modules|joint ownership|Locality of changes to acyclic components
+ARCH-REALIZATION-001|P|located/undeclared|aliased direct call and legal wrapper|resolved call witnesses|false alarms, unmapped edges|native dependency review|Direct dependency visibility
+ARCH-SEMANTIC-001|R|prevented/forbidden|indirect write and permitted sibling|effect audit|blocked operations, annotation|function policy|Effect containment at module boundaries
+BEHAVIOR-FLOW-001|P|localized/faults|dead end and duplicate trigger|independent reachability|valid branching rejected|prose workflow|Fault localization in intended behavior
+BEHAVIOR-REALIZATION-001|C|found/mismatches|swap branch and move binding|trace and anchor ledger|coverage, binding effort|behavior tests|Agreement of behavior with intent
+BEHAVIOR-BYPASS-001|R|localized/bypasses|skip validation and authorized exit|path witness|false alarms, reachability|branch tests|Detection of mandatory step bypass
+PROGRAM-DOMAIN-001|C|caught/mismatches|endpoint conversion and null|native boundary replay|unknowns, safe inputs blocked|types plus tests|Reachable input and return violations
+PROGRAM-STATE-001|R|caught/illegal|alias before and after transition|state machine traces|legal sequences blocked|compiler and tests|Validity of state transitions
+PROGRAM-EFFECT-001|C|attributed/forbidden|move effect into helper|effect log and policy|duplicate faults, false alarms|module policy alone|Attribution of forbidden function effects
+PROGRAM-INFOFLOW-001|R|flagged/prohibited|synthetic restricted and released data|sink trace|approved release blocked|simple source and sink check|Detection of unauthorized information release
+PROGRAM-ENVIRONMENT-001|R|-unintended/scenarios|unavailable dependency and benign refusal|continuation table|crashes, business errors|native fault tests|Safe handling of environmental failure
+PROGRAM-RETRY-001|R|-lost_or_duplicate/sequences|repeat after uncertainty|durable effect IDs|latency, refusals|idempotency tests|Exactly-once durable effect under retry
+PROGRAM-RECOVERY-001|R|recovered/interruptions|stop across commit|preimage and valid journal states|loss, unresolved, time|restart|Committed state after restart
+ARCH-OWNERSHIP-001|P|correct_first/questions|move shared provider|blind map and diff|delegation, wrong edit|shared placement|First identification of owner
+TEST-TRACEABILITY-001|C|sensitive/requirements|skip subtest or remove assertion|named events and mutant|orphan, duplicate cost|coverage|Execution and sensitivity of linked tests
+TEST-BOUNDARY-001|M|first_location/faults|relocate matched assertions|fault ledger|missed integration, runtime|central suite|Localization at the introducing boundary
+REPO-MODULE-001|P|correct_first/additions|wrapper versus direct child|placement rubric and reuse|fanout, path cost, churn|flat ownership|Placement under recursive filing
+REPO-DOCS-001|I|-manual_minutes/accepted|change intent and ownership|fact diff and timed contract work|stale claims, overwrite|manual guides|Manual cost of keeping guidance current
+REPO-REFERENCE-001|M|passing/consumers|relocate provider|clean external builds|path repairs, adapters|ordinary imports|Preservation of cross-project references
+SOURCE-PROFILE-001|C|-overclaimed/unsupported|partial feature and platform|feature matrix|supported abstention|native capability report|Honesty of declared source support
+SOURCE-ARTIFACT-001|M|first_site/changes|mixed and composite units|blind edits|split cost, exceptions|native layout|First edit in a coherent artifact
+CONTRACT-COHERENCY-001|C|found/incompatible|version and capability mismatch|consumer probes|false rejection, upkeep|native types|Compatibility of connected contracts
+E01|C|accepted/valid|fixed deadline|timed verdict|invalid, timeout, missing|same task|Timely acceptance
+E02|R|first_pass/valid,-lost/first_pass|multiple checkpoints|submission receipts|dwell, corrections|final pass|First submission and later loss
+E03|D|-elapsed_seconds/accepted|include valid failures|monotonic spans|invalid and review overhead|matched deadline|Elapsed time including failed delivery
+E04|D|-input/accepted,-uncached/accepted,-cached/accepted,-writes/accepted,-output/accepted|complete cells|unique provider turns|partial, nested reasoning|same context tier|Complete token expenditure
+E05|P|equal/classified_pairs,useful/valid_pairs|first and last decisions|blinded review and traces|forced choices, coverage, accuracy|next editor|Conditional and joint useful convergence
+E06|I|-authored_bytes/obligations|fixed verified behavior|role inventory and obligation IDs|ambiguity, omitted coverage|equal transport|Information per verified responsibility
+E07|I|-path_chars/files,-weighted_hops/weight|matched retrieval queries|path manifest|breadth, collisions, failed search|flat search|Path effort and navigation
+E08|R|-malformed/completed,-partial/sessions|malformed and interrupted|clock and transcript|outstanding, cause|neutral interface|Integrity of the action channel
+E09|C|killed/runnable|paired seeded faults|review and clean replay|equivalent, invalid, false alarms|native tests|Mutation sensitivity
+E10|M|-unrelated/modified|matched edits|independent scope map|unknown lineage, impact|accepted changes|Unrelated change scope
+A01|K|first_owner/queries,-elapsed_seconds/accepted|A practice then unseen B|random assignment and B truth|familiarity, wrong edits|matched other practice|Transfer after matched practice
+A02|K|correct/queries,-actions/correct,-bytes/correct|locate evidence by deadline|line keys and spans|snippets, false leads|unaided|First accurate source retrieval
+A03|D|-review_repair_minutes/accepted|blind seeded defects|review and recheck|misses, dissent, intervention|clean patch|Review and corrective burden
+A04|M|intact/assigned,-minutes/assigned|successive changes through rollback|branch and old consumer ledger|abort, debt, recurring costs|fresh baseline|Continuity through successive changes
+A05|S|-elapsed_seconds/accepted,accepted/valid|cross width and radius|size-specific external tests|search limits, filler|smaller size|Scale dependence of outcomes
+A06|M|unchanged_callers/planned|second provider|external consumer diff|hidden adapters, runtime|direct patch|Substitution behind stable interfaces
+A07|D|accepted/valid,-elapsed_seconds/accepted|incremental tools|paired registration|setup, asymmetry|minimum workflow|Incremental assistance
+A08|D|-total_minutes/accepted|fixed adoption curve|training and operations ledger|downtime, failures, quotas|no transition|Net adoption benefit and first positive workload
+A09|K|first_target/tasks,-elapsed_seconds/verified|unprompted commands|effect receipts|help, extra writes|native help|Initial discovery of the correct command
+A10|P|benefit/units,-exceptions/opportunities|isolated rule and interaction|untouched validation|rigidity and burden|strongest alternative|Incremental value of a convention
+F01|C|automatic/targets,supported_automatic/supported|mixed corpus|preimage and consumers|blocked, manual, loss|original build|Automatic migration coverage
+F02|R|safe/interruptions|edit during interruption|journal and bytes|overwrite, rerun, loss|safe conflict|Recovery without unauthorized overwrite
+F03|R|-differences/queries|cold resident overlay applied|cold truth and state digest|stale approval, resources|cold recompute|Validity of snapshot reuse
+F04|P|true_positive/actual,true_positive/predicted|merge and change authority|before forecast and full check|overinvalidation, stale approval|full recheck|Impact prediction before a change
+F05|C|-false_good/bad,-false_bad/good,-unknown/eligible|stale or missing proof|external truth|coverage, signer, candidate|fresh oracle|External certification error
+F06|C|exact/decidable,feasible/proposed,found/causes|wrong refund|finite traces|unbounded, infeasible, effort|recorded witness|Forward and backward diagnostic accuracy
+F07|C|passed/applicable|language boundary|native matrix|missing platforms, shared gates|native suites|Cross-language qualification coverage
+F08|I|correct/labeled,caught/stale|shard and regenerate|record IDs and build|ambiguity, throughput|reference snapshot|Dataset and hybrid classification
+F09|C|matched/pairs|interrupt and restrict scope|native operation ledger|skips, writes, cancellation|native execution|Agreement across supported interfaces
+F10|R|correct/pinned|clean historical replay|archived bytes and oracle|authenticity, refusal|original reader|Historical interpretation and refusal
+F11|S|compatible/histories,requests/seconds|upgrade and rollback|durable state and consumer|tail latency, memory, startup|old release|Compatibility and throughput after upgrade
+F12|S|-seconds/states,-cpu_seconds/states,-io_bytes/states,-retained_bytes/states|cold warm histories|worker meters|peak memory, proof loss|equal coverage|Operational cost of verified evidence
+F13|M|found/blockers,found/predicted,-interventions/targets|mixed readiness|relocation trials|false readiness, missing variants|independent build|Pre-migration discovery of blockers
+F14|R|tracked/events,detected/recurrences|move suppress and recur|incident ledger|duplicates, stale waiver|fresh review|Identity across finding recurrence
+F15|D|correct/platforms,-seconds/verified|install upgrade remove|artifact and clean host|residue, privilege|native install|First verified use after installation
+R01|D|resolved_impact/impact,-absolute_error/issues|blind deadline queue|external severity and effort|age, critical misses|existing triage|Independent impact and forecast accuracy
+R02|R|present/required,-unwanted/changes,-seconds/restores|hotfix partial merge|ancestry and manifests|lost edits, stale branches|normal merge|Release contents and recoverability
+R03|K|unaided/tasks,-critical/tasks,-access_failures/tasks,-seconds/transfers|counterbalanced transfer|consent and accessibility audit|fatigue, subgroup harm|familiar interface|Unassisted use and accessibility
+R04|C|no_op/cases,intended/commits,exact/graphs|historical round trip|compiler and trace|collateral edit, lost comments|text edit|Preservation across visual edits
+R05|S|passed/eligible,packaged/eligible,-build_seconds/builds|constant framework|ABI and consumers|flags, exclusions|upstream|Language migration and downstream compatibility
+R06|R|-escapes/deployments,-minutes/contributions,-recovery_minutes/incidents,retained/enrolled|matched rollout|onboarding and incident ledger|selection, missing teams|untreated|Field reliability and adoption
+X01|K|correct/handoffs,-minutes/handoffs|fresh second editor|branch receipts|leakage, wrong edits|fresh start|Continuation by a fresh editor
+X02|I|accurate/assessed,-stale/claims,-unknown/claims|intent and content drift|external fact review|manual upkeep|prior documentation|Documentation accuracy and uncertainty
+X03|P|correct/predictions|pre-edit owner and contract|frozen answer and subsequent change|forced, abstention|unaided guess|Pre-edit prediction
+X04|M|-changed/obligations,-propagated/owners|shared service edit|dependency and diff ledger|cycles, complexity|direct variant|Propagation of a shared change
