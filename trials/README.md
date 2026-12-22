@@ -26,6 +26,46 @@ assignment. A rehearsal has no admission path. Script exhaustion simulates an
 outstanding request at timeout. Native commands still use the pinned offline
 Docker worker. Run `python -B -m unittest trials.test_trials` for scripted tests.
 
+## Prospective amendment · observable-service/1
+
+This rule applies to newly registered studies only. Preserve the previous
+protocol, release denials and archived conditions with their original
+revisions. An earlier observation does not become eligible through a new
+registration.
+
+Before registration, independently inspect the installed client's visible
+model catalog with pagination. Require exactly one matching Astra 6.3 entry
+supporting Low. Set `BENCHMARK_SERVICE` to the lowercase SHA-256 of that
+complete canonical JSON model row. Store a dated capture, the pinned binary
+identity, exact worker image and reviewed controller sources in private
+custody. Registration and preparation fail closed on an absent pin.
+
+Compare the catalog digest before thread setup and every model request.
+Require the same designation, effort, provider, default service tier,
+isolation, client and experimental settings. A missing or duplicate entry,
+metadata drift, fallback, model change or reroute stops the attempt. Preserve
+the observation and withhold comparison until independent review. A material
+change requires requalification and a separate comparison series. This
+control cannot detect a silent internal provider revision. State that
+uncertainty alongside all findings.
+
+Account sharing is allowed. Run benchmark participants serially. Apply
+[capacity checks](../execution/README.md) before setup, before every request
+and on quota updates. Record delays, interruptions and censored observations
+under the [interference policy](../measurements/README.md). A slow response
+alone cannot identify an infrastructure failure or a competing consumer.
+Keep the original deadlines and denominators. Require the randomized
+interleaving and periodic control sequence in the [campaign
+protocol](../campaigns/README.md) before comparison.
+
+The first neutral reading must give the exact ordered answer array and
+complete required counters. Independently review its evidence before the
+editing position can start. Under `fingerprint([first_authority,"reading"])`
+seal a `neutral-reading/1` record with the result digest in `result`, the
+registration's `reviewer`, `passed` true and an authenticated `evidence`
+digest. This post-reading gate remains mandatory even if both release
+identities were prepared in advance. Neither digest grants permission.
+
 ## Release sequence
 
 ```python

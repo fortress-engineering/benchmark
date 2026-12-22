@@ -15,6 +15,9 @@ randomize profile labels and scale order. Four rows of a balanced Latin square
 give each profile each serial position once and each distinct ordered adjacency
 once across scales. Preserve realized order, human interruptions and dates.
 A neutral qualification of the client precedes any competitive wave.
+Keep that initial qualification separate from comparative controls. Start
+each position in its frozen Williams order. Never batch by profile or move
+a slot to a quieter period. A blocked descendant retains its ordinal.
 
 | Stage | Purpose | Slots per profile and scale | Maximum minutes per cell |
 |---|---|---:|---:|
@@ -29,6 +32,49 @@ No automatic replacement of unsuccessful attempts. Use a separately registered
 amendment for an independently diagnosed infrastructure problem or censored
 assignment. Keep the original series intact. Apply any changed assignment to
 every profile under the original ceilings and replication rule.
+
+## Repeated neutral controls
+
+For the amended Astra 6.3 Low study, `plan(seed)` commits to an unscored
+pair before each group of 16 positions and once after position 512. Offsets
+count completed or structurally blocked positions, starting at zero. These
+33 pairs add 1,485 minutes at ceiling, separate from the 300 scored hours
+and initial qualification. An incident requires another 45-minute pair
+before continuing. If it coincides with a scheduled boundary, one pair
+serves both purposes. A new pair never moves later boundaries.
+
+1. After the preceding receipts and any required advancement decisions,
+   add the fields from `control_context(db, study, offset)` to a fresh
+   `neutral-pair/1`. The fields bind the study, offset, preceding receipt
+   (or last review if intervening positions were blocked) and any incident
+   decision. Both references are null at opening. Independently seal this
+   pair digest at `fingerprint([study, "control", offset])`. Register,
+   seal and release the pair under the [neutral protocol](../trials/README.md).
+   Keep the source, prompts, rubric, guard and method files identical.
+2. Run the 15-minute reading exercise then the 30-minute edit in separate
+   fresh threads. The registered independent reviewer checks each final
+   submission against its sealed rubric and reviews continuity with the
+   opening baseline and prior pair. Retain two correctness evidence
+   digests in exercise order and one comparison evidence digest. Seal a
+   `study-control/1` record at `fingerprint([pair, "review"])` with fields
+   `pair`, `registration`, `method`, ordered result digests in `results`,
+   `reviewer`, two Boolean verdicts in `correct`, Boolean `continuous`,
+   ordered digests in `evidence` and the digest in `comparison`. The
+   scheduler requires both correct and continuous. Verify signer identity,
+   review timing and the substance of each assessment independently.
+3. Stop on a failed, missing or withdrawn control. Preserve all attempts.
+   For an invalid or incomplete scored session, observable drift or a pause
+   signal from [interference monitoring](../measurements/interference.py),
+   require the incident decision below and a fresh pair under the frozen
+   conditions before resuming. A changed client, service identity, tariff
+   or instrument requires a separately frozen study. Passing controls
+   cannot establish that unobservable provider behavior stayed constant.
+
+Each start replays the preceding schedule, including both control results,
+the order of claims and session times, and distinct thread and request IDs.
+The final study close requires the trailing pair. The closure keeps
+cumulative `controls` by decimal offset and `incidents` by position ID as
+separate maps of review digests. Only scored positions appear in `sources`.
 
 ## Decision points
 

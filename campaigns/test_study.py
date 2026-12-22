@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import tempfile
+import json
 import unittest
 from unittest.mock import patch
 from campaigns.archive import Archive, fingerprint
@@ -9,6 +10,8 @@ from campaigns.replica import Replicated
 from campaigns.population import ARMS, plan
 from campaigns.study import (
     scope,
+    control_context,
+    reconcile,
     freeze,
     realize,
     release,
@@ -17,8 +20,10 @@ from campaigns.study import (
     source_key,
     task_key,
 )
-from trials import GATES
-from trials.test_trials import snapshot
+from trials import GATES, configuration, dispatch, prepare, register
+from execution.provider import ProviderError
+from execution.subscription import Codex
+from trials.test_trials import snapshot, judge, scripted_turn, FINISH
 
 
 class Schedule(unittest.TestCase):
@@ -34,7 +39,7 @@ class Schedule(unittest.TestCase):
         self.inputs = {source_key(r): self.subject for r in self.rows}
         self.keys = {}
         self.protocol = db.put(b"protocol")
-        self.judge = db.put(b"judge")
+        self.judge = db.put(b"fixture judge")
         arm = dict(
             source=self.subject,
             base=self.subject,
@@ -63,6 +68,11 @@ class Schedule(unittest.TestCase):
                     },
                 )
                 self.keys[name] = db.save(task)
+        self.enterContext(patch.dict("os.environ", BENCHMARK_SERVICE="a" * 64))
+        self.enterContext(patch.object(Codex, "open", return_value=None))
+        self.enterContext(
+            patch("subprocess.Popen", side_effect=AssertionError("no provider"))
+        )
         fake = patch("trials.release.client_id", return_value="c" * 64)
         fake.start()
         self.addCleanup(fake.stop)
@@ -103,15 +113,13 @@ class Schedule(unittest.TestCase):
             realize(self.db, self.study, base)[0], realize(self.db, self.study, rep)[0]
         )
 
-    def test_eligible(self):
-        self.wave("A")
-        slots = [r["id"] for r in self.rows[:2]]
+    def gates(self, reg):
         db = self.db
-        reg = nominate(db, self.study, slots, "fixture", "reviewer")
         record = db.load(reg, "trial-registration/1")
-        for key in [reg, *record["truths"]]:
+        db.pin("seal", reg, reg)
+        for key in record["truths"] or []:
             db.pin("seal", key, key)
-        gates = {
+        return {
             name: db.save(
                 dict(
                     schema="trial-gate/1",
@@ -126,11 +134,176 @@ class Schedule(unittest.TestCase):
                 )
             )
             for name in GATES
+            if not (record["neutral"] and name == "calibration")
         }
-        a, b = release(db, reg, gates)["authorities"]
+
+    def positions(self):
+        self.wave("A")
+        slots = [r["id"] for r in self.rows[:2]]
+        reg = nominate(self.db, self.study, slots, "fixture", "reviewer")
+        return release(self.db, reg, self.gates(reg))["authorities"]
+
+    def play(self, auth, evaluator=None, action=FINISH):
+        with patch.object(
+            Codex, "next", lambda agent, *args: scripted_turn(agent, [action], auth)
+        ):
+            return dispatch(self.db, auth, evaluator)
+
+    def pair(self, offset=0, **changes):
+        db = self.db
+        context = control_context(db, self.study, offset)
+        guard = db.put(b"guard")
+        rubric = db.save(
+            dict(
+                schema="neutral-truth/1",
+                guard=guard,
+                answers=["valid"],
+                criteria="fixture",
+            )
+        )
+        configs = [
+            configuration(
+                db, self.subject, "neutral", n, readonly=n == 15, hidden=[guard, rubric]
+            )
+            for n in (15, 30)
+        ]
+        pair = db.save(
+            dict(
+                schema="neutral-pair/1",
+                source=self.subject,
+                rubric=rubric,
+                configs=list(map(fingerprint, configs)),
+                **context,
+            )
+        )
+        db.pin("seal", fingerprint([self.study, "control", offset]), pair)
+        reg = register(
+            db,
+            configs,
+            study=pair,
+            operator="fixture",
+            reviewer="reviewer",
+            neutral=True,
+        )
+        gates = self.gates(reg)
+        method = db.save(
+            dict(
+                schema="neutral-method/1",
+                registration=reg,
+                files={"fixture": self.protocol},
+            )
+        )
+        db.pin("seal", fingerprint([reg, "method"]), method)
+        results = []
+        first = None
+        for i, cfg in enumerate(configs):
+            auth = prepare(db, reg, i, cfg, gates)
+            if i == 1:
+                with self.assertRaises(FileNotFoundError):
+                    self.play(auth)
+                verdict = db.save(
+                    dict(
+                        schema="neutral-reading/1",
+                        result=results[0],
+                        reviewer="reviewer",
+                        passed=True,
+                        evidence=db.put(b"answer check"),
+                    )
+                )
+                db.pin("seal", fingerprint([first, "reading"]), verdict)
+            else:
+                first = auth
+            result = self.play(
+                auth,
+                action=FINISH
+                if i
+                else json.dumps(dict(action="finish", answer=json.dumps(["valid"]))),
+            )
+            self.assertTrue(result["valid"])
+            self.assertFalse(result["graded"])
+            results.append(fingerprint(result))
+        review = dict(
+            schema="study-control/1",
+            pair=pair,
+            registration=reg,
+            method=method,
+            results=results,
+            reviewer="reviewer",
+            correct=[True, True],
+            continuous=True,
+            evidence=[db.put(b"read"), db.put(b"edit")],
+            comparison=db.put(b"continuity"),
+        )
+        review.update(changes)
+        db.pin("seal", fingerprint([pair, "review"]), db.save(review))
+        return review
+
+    def test_eligible(self):
+        db = self.db
+        a, b = self.positions()
+        with self.assertRaises(FileNotFoundError):
+            eligible(db, a)
+        review = self.pair()
         self.assertEqual(eligible(db, a), self.rows[0])
         with self.assertRaises(FileNotFoundError):
             eligible(db, b)
-        db.replica.pin("correction", self.judge, self.subject)
+        self.assertTrue(self.play(a, judge)["accepted"])
+        self.assertEqual(eligible(db, b), self.rows[1])
+        with self.assertRaisesRegex(ValueError, "unscheduled"):
+            control_context(db, self.study, 1)
+        db.replica.pin("correction", review["comparison"], self.subject)
         with self.assertRaisesRegex(ValueError, "withdrawn"):
-            eligible(db, a)
+            eligible(db, b)
+
+    def test_correctness(self):
+        a, _ = self.positions()
+        self.pair(correct=[True, False])
+        with self.assertRaisesRegex(ValueError, "failed control review"):
+            eligible(self.db, a)
+
+    def test_drift(self):
+        a, _ = self.positions()
+        self.pair(continuous=False)
+        with self.assertRaisesRegex(ValueError, "failed control review"):
+            eligible(self.db, a)
+
+    def test_incident_requires_fresh_control(self):
+        a, b = self.positions()
+        db = self.db
+        self.pair()
+        with patch.object(
+            Codex, "open", side_effect=ProviderError("observable service drift")
+        ):
+            incident = dispatch(db, a, judge)
+        self.assertFalse(incident["valid"])
+        with self.assertRaises(FileNotFoundError):
+            eligible(db, b)
+        review = db.save(
+            {
+                "schema": "study-incident/1",
+                "result": fingerprint(incident),
+                "continue": True,
+                "evidence": self.protocol,
+            }
+        )
+        db.pin("seal", fingerprint([a, "incident"]), review)
+        with self.assertRaises(FileNotFoundError):
+            eligible(db, b)
+        pair = self.pair(1)
+        realized = db.load(pair["pair"], "neutral-pair/1")
+        self.assertEqual(realized["incident"], review)
+        self.assertEqual(realized["prior"], fingerprint(incident))
+        self.assertEqual(eligible(db, b), self.rows[1])
+
+    def test_boundary_and_final_pair(self):
+        seen = []
+        with (
+            patch("campaigns.study._History.position"),
+            patch("campaigns.study._advance"),
+            patch("campaigns.study._History.control", side_effect=seen.append),
+        ):
+            reconcile(self.db, self.study, "A", monitor=True)
+            self.assertEqual(seen, [0])
+            seen.clear()
+            reconcile(self.db, self.study, "C")
+            self.assertEqual(seen, list(range(0, 513, 16)))

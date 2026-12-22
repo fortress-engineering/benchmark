@@ -315,6 +315,59 @@ class Trials(unittest.TestCase):
         with self.assertRaises(ValueError):
             accounting(rows, False, False)
 
+    def test_observable_catalog_and_interruption(self):
+        agent = _Subscription("gpt-6.3-astra", "low", None)
+        row = dict(
+            model=agent.model, supportedReasoningEfforts=[dict(reasoningEffort="low")]
+        )
+        agent.service_pin = fingerprint(row)
+        agent.meta["included"] = [{}]
+        with patch.object(
+            agent,
+            "rpc",
+            side_effect=[dict(data=[], nextCursor="next"), dict(data=[row])],
+        ):
+            agent.service_check(10**9)
+        self.assertEqual(agent.meta["service"], agent.service_pin)
+        for data in [
+            [],
+            [row, row],
+            [dict(row, version="new")],
+            [dict(row, model="other")],
+        ]:
+            with (
+                patch.object(agent, "rpc", return_value=dict(data=data)),
+                self.assertRaises(ProviderError),
+            ):
+                agent.service_check(10**9)
+        for packet, reason in [
+            (
+                dict(
+                    method="error",
+                    params=dict(
+                        error=dict(codexErrorInfo="rateLimitExceeded"), willRetry=True
+                    ),
+                ),
+                "throttle",
+            ),
+            (dict(id=1, error=dict(code=429)), "throttle"),
+            (
+                dict(
+                    method="turn/completed",
+                    params=dict(
+                        turn=dict(
+                            status="failed",
+                            error=dict(codexErrorInfo="internalServerError"),
+                        )
+                    ),
+                ),
+                "interruption",
+            ),
+        ]:
+            agent.events.put(json.dumps(packet))
+            with self.assertRaisesRegex(ProviderError, reason):
+                agent.receive(10**9)
+
     def test_provider_guards(self):
         credits = dict(hasCredits=False, unlimited=False, balance="0")
         limits = dict(
@@ -330,6 +383,8 @@ class Trials(unittest.TestCase):
             dict(credits=dict(credits, balance="1")),
             dict(credits=None),
             dict(primary=dict(usedPercent=95)),
+            dict(secondary={}),
+            dict(primary=dict(usedPercent=True)),
             dict(spendControlReached=True),
         ):
             with self.assertRaises(ProviderError):
@@ -348,6 +403,91 @@ class Trials(unittest.TestCase):
             with self.assertRaises(ProviderError):
                 agent.receive(10**9)
 
+    def test_direct_entitlement_before_each_request(self):
+        limits = dict(
+            limitId="codex",
+            planType="promax",
+            spendControlReached=False,
+            primary=dict(usedPercent=7),
+            credits=dict(hasCredits=False, unlimited=False, balance="0"),
+        )
+        account = dict(type="chatgpt", planType="promax", email="private")
+        good = dict(
+            rateLimits=limits,
+            rateLimitsByLimitId=dict(codex=limits),
+            ordinaryUsageAllowed=True,
+            accountId="private",
+        )
+        for bad in [
+            dict(good, ordinaryUsageAllowed=v) for v in (None, False, 1, "true")
+        ] + [
+            {k: v for k, v in good.items() if k != "ordinaryUsageAllowed"},
+            dict(good, rateLimitsByLimitId={}),
+            dict(
+                good,
+                rateLimitsByLimitId=dict(codex=dict(limits, spendControlReached=True)),
+            ),
+        ]:
+            agent = _Subscription("gpt-6.3-astra", "low", None)
+            with patch.object(
+                agent,
+                "rpc",
+                side_effect=[dict(account=account), good, dict(account=account), bad],
+            ) as rpc:
+                agent.check(10**9)
+                agent.check_limits(limits)
+                with self.assertRaises(ProviderError):
+                    agent.next([dict(content="test")], None, 1)
+                self.assertEqual(
+                    [c.args[0] for c in rpc.call_args_list],
+                    ["account/read", "account/rateLimits/read"] * 2,
+                )
+                self.assertEqual(
+                    rpc.call_args_list[-1].args[1], dict(supportsLunaReserve=False)
+                )
+                self.assertEqual([s["index"] for s in agent.meta["included"]], [0, 2])
+                self.assertNotIn("private", str(agent.meta))
+
+    def test_replay_requires_separate_capacity_reads(self):
+        from .verify import access
+        from copy import deepcopy
+
+        agent = _Subscription("gpt-6.3-astra", "low", None)
+        scripted_access(agent)
+        agent.meta["thread"] = "fixture"
+        agent.meta["limits"].append(agent.meta["limits"][-1])
+        raw = dict(
+            invalid=False,
+            metadata=agent.meta,
+            events=[dict(event="request_sent", capacity=1)],
+        )
+        conditions = dict(
+            service_identity="a" * 64,
+            model=agent.model,
+            reasoning="low",
+            service="default",
+            image="fixture",
+        )
+        access(raw, conditions)
+        for field, value in (
+            ("index", 0),
+            ("allowed", False),
+            ("allowed", 1),
+            ("consistent", None),
+            ("service", "d" * 64),
+        ):
+            changed = deepcopy(raw)
+            changed["metadata"]["included"][1][field] = value
+            with self.assertRaises(ValueError):
+                access(changed, conditions)
+        for index in [0, 2, True]:
+            changed = dict(raw, events=[dict(event="request_sent", capacity=index)])
+            with self.assertRaises(ValueError):
+                access(changed, conditions)
+        raw["events"] *= 2
+        with self.assertRaises(ValueError):
+            access(raw, conditions)
+
     def test_subscription_protocol_fixture(self):
         agent = _Subscription("gpt-6.3-astra", "low", None)
         agent.meta["thread"] = "fixture"
@@ -363,7 +503,14 @@ class Trials(unittest.TestCase):
         )
         packets = [
             dict(id=1, result=dict(account=account)),
-            dict(id=2, result=dict(rateLimits=limits)),
+            dict(
+                id=2,
+                result=dict(
+                    rateLimits=limits,
+                    rateLimitsByLimitId=dict(codex=limits),
+                    ordinaryUsageAllowed=True,
+                ),
+            ),
             dict(id=3, result=dict(turn=dict(id="turn"))),
             dict(
                 method="item/completed",
@@ -399,8 +546,7 @@ class Trials(unittest.TestCase):
                 if "item" in p:
                     p["item"]["id"] = "visible"
             agent.events.put(json.dumps(packet))
-        with patch.object(agent, "send"):
-            agent.check(10**9)
+        with patch.object(agent, "send"), patch.object(agent, "service_check"):
             self.assertEqual(agent.next([dict(content="test")], None, 1), FINISH)
         self.assertEqual(events, ["request_sent", "request_accepted", "first_visible"])
         self.assertNotIn("private", str((agent.log, agent.meta, agent.requests)))
@@ -467,7 +613,12 @@ class Trials(unittest.TestCase):
                 dict(method=method, params=dict(threadId="fixture", **params)),
             ]:
                 agent.events.put(json.dumps(p))
-            with patch.object(agent, "send"), self.assertRaises(ProviderError):
+            with (
+                patch.object(agent, "check", return_value=0),
+                patch.object(agent, "service_check"),
+                patch.object(agent, "send"),
+                self.assertRaises(ProviderError),
+            ):
                 agent.next([dict(content="test")], None, 1)
             self.assertEqual(agent.partial, ["x"])
             self.assertEqual(agent.requests, [])
@@ -505,6 +656,7 @@ judge.judge = identity(b"fixture judge")
 
 def scripted_access(agent):
     agent.meta.update(
+        service="a" * 64,
         ephemeral=True,
         account=dict(type="chatgpt", planType="promax"),
         isolation=dict(
@@ -527,11 +679,25 @@ def scripted_access(agent):
         )
     )
 
+    if not agent.meta["included"]:
+        agent.meta["included"].append(
+            dict(index=0, service="a" * 64, allowed=True, consistent=True)
+        )
+        agent.meta["limits"].append(agent.meta["limits"][0])
+    agent.meta["included"].append(
+        dict(
+            index=len(agent.meta["limits"]) - 1,
+            service="a" * 64,
+            allowed=True,
+            consistent=True,
+        )
+    )
+
 
 def finished(agent, *args):
     scripted_access(agent)
     agent.meta["thread"] = "thread"
-    agent.mark("request_sent")
+    agent.mark("request_sent", capacity=agent.meta["included"][-1]["index"])
     agent.mark("request_accepted", thread="thread", turn="abc")
     raw, row = normalized(
         dict(inputTokens=30, cachedInputTokens=10, outputTokens=10),
@@ -552,10 +718,15 @@ def scripted_turn(agent, actions, thread):
     turn = f"{thread}/{i}"
     text = actions[i]
     agent.meta["thread"] = thread
-    agent.mark("request_sent")
+    agent.mark("request_sent", capacity=agent.meta["included"][-1]["index"])
     agent.mark("request_accepted", thread=thread, turn=turn)
     raw, row = normalized(
-        dict(inputTokens=30 * (i + 1), outputTokens=10 * (i + 1)),
+        dict(
+            inputTokens=30 * (i + 1),
+            outputTokens=10 * (i + 1),
+            cachedInputTokens=0,
+            reasoningOutputTokens=0,
+        ),
         agent.log[-1]["total"] if agent.log else {},
         turn,
         agent.model,
@@ -584,6 +755,9 @@ class Releases(unittest.TestCase):
         self.study = self.db.save(plan("a" * 64))
         # Exercise the trial primitive independently from wave sequencing.
         # campaigns.test_study covers the unmocked scheduler.
+        env = patch.dict(os.environ, BENCHMARK_SERVICE="a" * 64)
+        env.start()
+        self.addCleanup(env.stop)
         self.start_patch("campaigns.study.eligible", return_value=True)
         self.start_patch("trials.release.client_id", return_value="c" * 64)
         self.open = self.start_patch(
@@ -871,8 +1045,8 @@ class Releases(unittest.TestCase):
                 finished(agent)
                 agent.log[-1]["action"] = identity(SUBMIT.encode())
                 return SUBMIT
-            agent.mark("request_sent")
             scripted_access(agent)
+            agent.mark("request_sent", capacity=agent.meta["included"][-1]["index"])
             agent.mark("request_accepted", thread="thread", turn="next")
             ns = 900_000_001_000
             raise TimeoutError()
@@ -951,6 +1125,13 @@ class Releases(unittest.TestCase):
             }
             return measure(db, plan_key, {unit: db.save(dict(row, reviews=reviews))})
 
+        # The handcrafted ledger deliberately lacks scheduled controls.
+        with self.assertRaises(FileNotFoundError):
+            panel(events)
+        self.start_patch(
+            "campaigns.study.reconcile",
+            return_value=db.load(close, "measurement-close/1"),
+        )
         cell = panel(events)
         self.assertEqual(replay(db, cell["source"]), cell)
         self.assertTrue(cell["blocked"])
@@ -1047,7 +1228,13 @@ class Releases(unittest.TestCase):
         )
         key = db.save(spec)
         db.pin("seal", key, key)
-        report, _, _ = reconcile(db, key, spec)
+        with self.assertRaises((ValueError, FileNotFoundError)):
+            reconcile(db, key, spec)
+        with patch(
+            "campaigns.study.reconcile",
+            return_value=db.load(close, "measurement-close/1"),
+        ):
+            report, _, _ = reconcile(db, key, spec)
         ledger = report["ledger"]
         self.assertEqual(
             ledger["C/maintenance/feature/1/small/clean"]["status"], "blocked-parent"

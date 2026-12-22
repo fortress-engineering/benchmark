@@ -43,6 +43,19 @@ class Design(unittest.TestCase):
         )
         self.assertEqual(set(rep.values()), {1, 5})
 
+    def test_interleaving_and_separate_control_budget(self):
+        controls = self.schedule["controls"]
+        self.assertEqual(controls["offsets"], list(range(0, 513, 16)))
+        self.assertTrue(controls["after_incident"])
+        self.assertFalse(controls["scored"])
+        self.assertEqual(len(controls["offsets"]) * sum(controls["minutes"]), 1485)
+        for start, end in zip(controls["offsets"], controls["offsets"][1:]):
+            segment = self.rows[start:end]
+            self.assertEqual(len({s["block"].rsplit("/", 1)[0] for s in segment}), 1)
+            self.assertEqual(Counter(s["arm"] for s in segment), {a: 4 for a in ARMS})
+            for i in range(0, 16, 4):
+                self.assertEqual(len({s["arm"] for s in segment[i : i + 4]}), 4)
+
     def test_flags(self):
         rows = [
             dict(

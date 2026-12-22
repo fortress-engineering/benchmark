@@ -39,7 +39,12 @@ def guard(account, limits):
         raise ProviderError("cannot confirm included-only capacity")
     for key in ("primary", "secondary"):
         window = limits.get(key)
-        if window and not 0 <= window["usedPercent"] < 95:
+        if window is None and key == "secondary":
+            continue
+        used = window.get("usedPercent") if isinstance(window, dict) else None
+        if type(used) not in (int, float):
+            raise ProviderError("invalid subscription telemetry")
+        if not 0 <= used < 95:
             raise ProviderError("subscription reserve reached")
 
 
@@ -67,9 +72,10 @@ def normalized(total, prior, turn, model, tariff):
 
 class Codex:
     def __init__(self, model, effort, tariff):
+        self.service_pin = os.environ.get("BENCHMARK_SERVICE")
         self.model, self.effort, self.tariff = model, effort, tariff
         self.log, self.requests = [], []
-        self.meta = dict(schema="subscription/1", limits=[], effort=effort)
+        self.meta = dict(schema="subscription/1", limits=[], included=[], effort=effort)
         self.last = {}
         self.seen_items = set()
         self.partial = []
@@ -99,6 +105,34 @@ class Codex:
         if not line:
             raise ProviderError("app-server stopped")
         r = json.loads(line)
+        params = r.get("params") or {}
+        failed = (
+            r.get("method") == "turn/completed"
+            and params.get("turn", {}).get("status") != "completed"
+        )
+        if "error" in r or r.get("method") == "error" or failed:
+            problem = (
+                params["turn"].get("error")
+                if failed
+                else r.get("error", params.get("error"))
+            ) or {}
+            info = problem.get("codexErrorInfo") or (problem.get("data") or {})
+            throttle = (
+                info in ("usageLimitExceeded", "rateLimitExceeded")
+                or problem.get("code") == 429
+            )
+            if isinstance(info, dict):
+                throttle = (
+                    throttle
+                    or info.get("httpStatusCode") == 429
+                    or any(
+                        isinstance(v, dict) and v.get("httpStatusCode") == 429
+                        for v in info.values()
+                    )
+                )
+            raise ProviderError(
+                "provider throttle" if throttle else "provider interruption"
+            )
         if "id" in r and "method" in r:
             raise ProviderError("unregistered tool or permission request")
         if r.get("method") in (
@@ -123,8 +157,6 @@ class Codex:
             ):
                 raise ProviderError("unexpected turn event")
             if r.get("id") == self.seq:
-                if "error" in r:
-                    raise ProviderError(method + ": " + r["error"]["message"][:200])
                 return r["result"]
 
     def check(self, deadline):
@@ -132,9 +164,54 @@ class Codex:
             self.rpc("account/read", dict(refreshToken=False), deadline)["account"]
             or {}
         )
-        limits = self.rpc("account/rateLimits/read", {}, deadline)["rateLimits"]
-        guard(account, limits)
+        self.account = {k: account.get(k) for k in ("type", "planType")}
+        self.meta["account"] = self.account.copy()
+        response = self.rpc(
+            "account/rateLimits/read", dict(supportsLunaReserve=False), deadline
+        )
+        limits = response["rateLimits"]
+        permission = response.get("ordinaryUsageAllowed")
+        buckets = response.get("rateLimitsByLimitId")
+        # A notification has no entitlement field. Never count it as a fresh read.
+        sample = dict(
+            index=len(self.meta["limits"]),
+            allowed=permission if type(permission) is bool else None,
+            consistent=isinstance(buckets, dict) and buckets.get("codex") == limits,
+        )
+        self.meta["included"].append(sample)
+        self.check_limits(limits)
+        if sample["allowed"] is not True or not sample["consistent"]:
+            raise ProviderError("cannot confirm included-only capacity")
+        return sample["index"]
+
+    def check_limits(self, limits):
         self.meta["limits"].append(limits)
+        guard(self.account, limits)
+
+    def service_check(self, deadline):
+        """Observe public catalog identity. It cannot attest internal provider revisions."""
+        cursor = None
+        matches = []
+        for _ in range(40):
+            page = self.rpc(
+                "model/list",
+                dict(includeHidden=False, cursor=cursor, limit=20),
+                deadline,
+            )
+            matches.extend(m for m in page["data"] if m["model"] == self.model)
+            cursor = page.get("nextCursor")
+            if not cursor:
+                break
+        if cursor or len(matches) != 1:
+            raise ProviderError("configuration unavailable")
+        row = matches[0]
+        digest = identity(canonical(row))
+        self.meta["service"] = digest
+        self.meta["included"][-1]["service"] = digest
+        if digest != self.service_pin or self.effort not in {
+            v["reasoningEffort"] for v in row["supportedReasoningEfforts"]
+        }:
+            raise ProviderError("observable service drift")
 
     def open(self, instructions):
         deadline = time.monotonic() + 60
@@ -179,14 +256,7 @@ class Codex:
         )
         self.send(method="initialized")
         self.check(deadline)
-        models = self.rpc("model/list", dict(includeHidden=False), deadline)["data"]
-        if not any(
-            m["model"] == self.model
-            and self.effort
-            in [v["reasoningEffort"] for v in m["supportedReasoningEfforts"]]
-            for m in models
-        ):
-            raise ProviderError("configuration unavailable")
+        self.service_check(deadline)
         q = self.rpc(
             "thread/start",
             dict(
@@ -234,8 +304,8 @@ class Codex:
 
     def next(self, messages, budget, timeout):
         deadline = time.monotonic() + timeout
-        if self.requests:
-            self.check(deadline)
+        self.capacity = self.check(deadline)
+        self.service_check(deadline)
         if time.monotonic() >= deadline:
             raise TimeoutError("elapsed limit")
         thread = self.meta["thread"]

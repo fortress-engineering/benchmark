@@ -8,6 +8,7 @@ from retail.exports import ARMS
 
 SCALES = ("small", "moderate", "large", "enterprise")
 FAMILIES = {"onboarding": 15, "feature": 30, "diagnosis": 30, "restructuring": 60}
+CONTROL_INTERVAL = len(SCALES) * len(ARMS)
 
 
 @dataclass(frozen=True)
@@ -91,7 +92,18 @@ def plan(seed):
         bounds[stage] = dict(
             count=len(subset), minutes=sum(s["minutes"] for s in subset)
         )
-    return dict(schema="balanced-design/1", seed=seed, order=rows, bounds=bounds)
+    return dict(
+        schema="balanced-design/1",
+        seed=seed,
+        order=rows,
+        bounds=bounds,
+        controls=dict(
+            offsets=list(range(0, len(rows) + 1, CONTROL_INTERVAL)),
+            minutes=[15, 30],
+            after_incident=True,
+            scored=False,
+        ),
+    )
 
 
 def analyze_pilot(rows):

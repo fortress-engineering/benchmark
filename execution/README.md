@@ -26,8 +26,20 @@ command directly on the operator host or mount private storage in the worker.
 
 [Subscription access](subscription.py) binds a qualified Codex client and
 rejects other authentication, supplementary credits, ambiguous billing state
-and exhausted reserve. Keep the account exclusively available during a
-release. The controller provides the editing actions. Participant access to
+and exhausted reserve. Before opening the subject thread and again before each model request,
+require explicit permission for ordinary included usage. Disable reserve
+fallback in the capacity query. Check the returned Codex bucket against
+the main snapshot. Reject missing permission, conflicting quota data and
+unknown or exhausted capacity. Bind each outgoing request to its own
+read. Rate notifications may interrupt a session but cannot replace a
+direct permission check. Other subscription consumers may be active.
+Retain the five percent reserve and stop if any applicable quota window
+reaches 95 percent or the provider reports a limit. Exclude separately
+billed inference, extra credits, reserve fallback and model substitution.
+A quota change does not establish how much a participant consumed.
+
+Preserve earlier frozen controller identities and repeat registration and
+independent review after any instrument change. The controller provides the editing actions. Participant access to
 outside files, other agents, tools and previous sessions stays disabled.
 
 Separate subject elapsed time, observed provider waits and worker occupancy.

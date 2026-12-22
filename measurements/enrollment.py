@@ -70,6 +70,13 @@ def reconcile(db, plan, spec):
     }
     require(cell and cell == set(spec["units"]), "incomplete or foreign cell")
     closure = pinned(db, "seal", fingerprint([study, stage, scope]))
+    from campaigns.study import reconcile as replay_wave
+
+    require(
+        fingerprint(replay_wave(db, study, stage, monitor=scope == "onboarding"))
+        == closure,
+        "missing control evidence",
+    )
     close = db.load(closure, "measurement-close/1")
     require(
         close["study"] == study

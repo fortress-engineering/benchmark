@@ -1,9 +1,10 @@
 """Study-level custody. The operator orders releases and supplies external consent."""
 
-from campaigns.archive import fingerprint
-from campaigns.population import plan
+from campaigns.archive import check_id, fingerprint
+from campaigns.population import CONTROL_INTERVAL, plan
+from measurements.interference import assess
 from trials import configuration, register, prepare, verify
-from trials.release import mirrored, pinned, released
+from trials.release import mirrored, neutral_inputs, pinned, released
 from trials.workspace import require
 
 
@@ -222,111 +223,258 @@ def disposition(db, study, row):
     return "eligible"
 
 
-def reconcile(db, study, stage, monitor=False):
-    """Fail on an unaccounted-for position. Blocked descendants have no score."""
-    require(
-        stage in ("A", "B", "D", "C") and (not monitor or stage == "A"), "checkpoint"
-    )
-    rows = [r for r in scope(db, study) if r["stage"] == stage]
-    if monitor:
-        rows = [r for r in rows if r["block"] == rows[0]["block"]]
-    sources = {}
-    for row in rows:
-        slot = row["id"]
-        if disposition(db, study, row) is None:
-            for store in (db, db.replica):
-                path = store.root / "refs" / "plan" / fingerprint([study, slot])
-                require(
-                    not path.exists() and not path.is_symlink(), "ineligible enrollment"
-                )
-            sources[slot] = None
-            continue
-        auth, res, _ = receipt(db, study, slot)
-        cfg, _, record = released(db, auth, historical=True)
-        expected, truth = realize(db, study, slot)
-        require(
-            cfg == expected and record["truth"] == fingerprint(truth),
-            "unbound position",
-        )
-        sources[slot] = fingerprint(res)
-    return dict(
-        schema="measurement-close/1",
-        study=study,
-        stage=stage,
-        scope="onboarding" if monitor else "stage",
-        sources=sources,
-    )
-
-
-def checkpoint(db, study, stage, monitor=False):
-    """An independent review seals both the full close and the decision to proceed."""
-    label = "onboarding" if monitor else "stage"
-    key = pinned(db, "seal", fingerprint([study, stage, label]))
-    closed = db.load(key, "measurement-close/1")
-    positions = [r for r in scope(db, study) if r["stage"] == stage]
-    if monitor:
-        require(stage == "A", "monitor outside pilot")
-        positions = [r for r in positions if r["block"] == positions[0]["block"]]
-    require(
-        closed["stage"] == stage
-        and closed["study"] == study
-        and closed["scope"] == label
-        and set(closed["sources"]) == {r["id"] for r in positions},
-        "incomplete closure",
-    )
+def _advance(db, closed):
+    """Compare a decision to the independently reconstructed closure."""
+    label = [closed["study"], closed["stage"], closed["scope"]]
+    key = pinned(db, "seal", fingerprint(label))
+    require(key == fingerprint(closed), "closure substitution")
     decision = db.load(
         pinned(db, "seal", fingerprint([key, "advance"])), "study-decision/1"
     )
     require(decision["closure"] == key and decision["advance"] is True, "study hold")
     mirrored(db, decision["review"])
-    for slot, digest in closed["sources"].items():
-        if digest is None:
-            require(stage == "C", "missing outcome")
-            continue
-        authority = pinned(db, "plan", fingerprint([study, slot]))
-        require(pinned(db, "receipt", authority) == digest, "closure substitution")
     return key
+
+
+class _History:
+    """Replay starts in schedule order, including unscored evidence between positions."""
+
+    def __init__(self, db, study):
+        self.db, self.study = db, study
+        self.sources = {}
+        self.controls = {}
+        self.incidents = {}
+        self.threads = set()
+        self.turns = set()
+        self.end = 0
+        self.profile = self.exercise = self.prior = self.incident = None
+
+    def conditions(self, reg):
+        observed = reg["conditions"]
+        require(
+            observed["model"] == "gpt-6.3-astra"
+            and observed["reasoning"] == "low"
+            and observed["service"] == "default"
+            and observed["access"] == "included only"
+            and observed["delegation"] is False
+            and check_id(observed["service_identity"]),
+            "unqualified service",
+        )
+        key = fingerprint([reg["client"], observed, reg["tariff"]])
+        require(self.profile in (None, key), "comparative conditions drift")
+        self.profile = key
+
+    def observe(self, authority, reg, result, raw):
+        self.conditions(reg)
+        start = self.db.load(pinned(self.db, "start", authority), "trial-start/1")
+        require(
+            raw["authority"] == authority
+            and raw["synthetic"] is False
+            and self.end <= start["started_utc_ns"] <= raw["started_utc_ns"],
+            "session order violation",
+        )
+        self.end = raw["started_utc_ns"] + raw["events"][-1]["ns"] + result["review_ns"]
+        meta = raw["metadata"]
+        if thread := meta.get("thread"):
+            require(thread not in self.threads, "reused thread")
+            self.threads.add(thread)
+        for row in raw["usage"]:
+            require(row["request"] not in self.turns, "reused turn")
+            self.turns.add(row["request"])
+        return (
+            not result["valid"]
+            or raw["incomplete"]
+            or meta.get("service") != reg["conditions"]["service_identity"]
+            or any(
+                sample.get("service") != reg["conditions"]["service_identity"]
+                for sample in meta.get("included", [])
+            )
+            or assess(raw, result)["recommendation"] != "continue"
+        )
+
+    def context(self, offset):
+        require(offset % CONTROL_INTERVAL == 0 or self.incident, "unscheduled control")
+        return dict(
+            study=self.study, offset=offset, prior=self.prior, incident=self.incident
+        )
+
+    def pair(self, offset):
+        db = self.db
+        key = pinned(db, "seal", fingerprint([self.study, "control", offset]))
+        pair = db.load(key, "neutral-pair/1")
+        context = self.context(offset)
+        require(
+            context.keys() <= pair.keys()
+            and fingerprint({k: pair[k] for k in context}) == fingerprint(context),
+            "control allocation",
+        )
+        registration = pinned(db, "registration", key)
+        reg = db.load(registration, "trial-registration/1")
+        require(reg["neutral"] is True and reg["study"] == key, "scored control")
+        self.conditions(reg)
+        method = neutral_inputs(db, registration, reg)
+        files = db.load(method, "neutral-method/1")["files"]
+        exercise = fingerprint([pair["source"], pair["rubric"], pair["configs"], files])
+        require(self.exercise in (None, exercise), "neutral exercise drift")
+        self.exercise = exercise
+        return key, registration, method, reg
+
+    def control(self, offset):
+        db = self.db
+        pair, registration, method, reg = self.pair(offset)
+        results = []
+        for index in (0, 1):
+            auth = pinned(db, "plan", fingerprint([registration, index]))
+            digest = pinned(db, "receipt", auth)
+            result = verify(db, digest)
+            raw = db.load(result["receipt"], "trial-session/1")
+            release = db.load(auth, "trial-release/1")
+            require(
+                release["registration"] == registration
+                and release["index"] == index
+                and release["procedure"] == method
+                and result["graded"] is False
+                and raw["status"] == "submitted"
+                and raw["submissions"]
+                and not self.observe(auth, reg, result, raw),
+                "neutral control hold",
+            )
+            results.append(digest)
+        key = pinned(db, "seal", fingerprint([pair, "review"]))
+        review = db.load(key, "study-control/1")
+        require(
+            review["pair"] == pair
+            and review["registration"] == registration
+            and review["method"] == method
+            and review["results"] == results
+            and review["reviewer"] == reg["reviewer"]
+            and fingerprint(review["correct"]) == fingerprint([True, True])
+            and review["continuous"] is True
+            and len(review["evidence"]) == 2,
+            "failed control review",
+        )
+        for digest in [*review["evidence"], review["comparison"]]:
+            mirrored(db, digest)
+        self.controls[str(offset)] = key
+        self.prior, self.incident = key, None
+
+    def position(self, row):
+        db, study, slot = self.db, self.study, row["id"]
+        if disposition(db, study, row) is None:
+            for store in (db, db.replica):
+                path = store.confined(
+                    store.root / "refs" / "plan" / fingerprint([study, slot])
+                )
+                require(
+                    not path.exists() and not path.is_symlink(), "ineligible enrollment"
+                )
+            self.sources[slot] = None
+            return
+        auth, result, raw = receipt(db, study, slot)
+        release = db.load(auth, "trial-release/1")
+        reg = db.load(release["registration"], "trial-registration/1")
+        expected, truth = realize(db, study, slot)
+        require(
+            release["configuration"] == fingerprint(expected)
+            and release["truth"] == fingerprint(truth),
+            "unbound position",
+        )
+        self.prior = self.sources[slot] = fingerprint(result)
+        if self.observe(auth, reg, result, raw):
+            key = pinned(db, "seal", fingerprint([auth, "incident"]))
+            review = db.load(key, "study-incident/1")
+            require(
+                review["result"] == self.prior and review["continue"] is True,
+                "unresolved incident",
+            )
+            mirrored(db, review["evidence"])
+            self.incident = self.incidents[slot] = key
+
+    def close(self, stage, monitor=False):
+        return dict(
+            schema="measurement-close/1",
+            study=self.study,
+            stage=stage,
+            scope="onboarding" if monitor else "stage",
+            sources={
+                k: v for k, v in self.sources.items() if k.startswith(stage + "/")
+            },
+            controls=self.controls.copy(),
+            incidents=self.incidents.copy(),
+        )
+
+
+def _prefix(db, study, order, offset, *, closing=False):
+    history = _History(db, study)
+    for i, row in enumerate(order[:offset]):
+        if i % CONTROL_INTERVAL == 0 or history.incident:
+            history.control(i)
+        history.position(row)
+        if i + 1 == offset and closing:
+            break
+        if i + 1 < len(order):
+            if row["block"] == order[0]["block"] != order[i + 1]["block"]:
+                _advance(db, history.close("A", True))
+            if row["stage"] != order[i + 1]["stage"]:
+                _advance(db, history.close(row["stage"]))
+    return history
+
+
+def _before_pair(db, study, offset):
+    order = scope(db, study)
+    require(type(offset) is int and 0 <= offset <= len(order), "control offset")
+    return _prefix(db, study, order, offset)
+
+
+def control_context(db, study, offset):
+    """Additional neutral-pair/1 fields to freeze before a scheduled or incident pair."""
+    return _before_pair(db, study, offset).context(offset)
+
+
+def control_eligible(db, reg):
+    """Before either periodic neutral start, require the reviewed prospective binding."""
+    pair = db.load(reg["study"], "neutral-pair/1")
+    study, offset = pair["study"], pair["offset"]
+    history = _before_pair(db, study, offset)
+    _, registration, _, _ = history.pair(offset)
+    require(registration == fingerprint(reg), "wrong control registration")
+
+
+def reconcile(db, study, stage, monitor=False):
+    """Rebuild each earlier decision and the exact evidence for this close."""
+    require(
+        stage in ("A", "B", "D", "C") and (not monitor or stage == "A"), "checkpoint"
+    )
+    order = scope(db, study)
+    offset = max(
+        i + 1
+        for i, row in enumerate(order)
+        if row["stage"] == stage and (not monitor or row["block"] == order[0]["block"])
+    )
+    history = _prefix(db, study, order, offset, closing=True)
+    if offset == len(order):
+        history.control(offset)
+    return history.close(stage, monitor)
+
+
+def checkpoint(db, study, stage, monitor=False):
+    return _advance(db, reconcile(db, study, stage, monitor))
 
 
 def eligible(db, authority):
     """Authorize ordering only. Never infer operator consent from a checkpoint."""
     config, reg, position = released(db, authority)
-    study = reg["study"]
-    slot = position["slot"]
     require(not reg["neutral"], "neutral exercises use separate authority")
+    study, slot = reg["study"], position["slot"]
     order = scope(db, study)
     index = next(i for i, r in enumerate(order) if r["id"] == slot)
-    row = order[index]
-    stage = row["stage"]
     expected, truth = realize(db, study, slot)
     require(
         config == expected and position["truth"] == fingerprint(truth),
         "unreviewed position",
     )
-    if index >= 4:
-        checkpoint(db, study, "A", True)
-    for previous in "ABDC"[: "ABDC".index(stage)]:
-        checkpoint(db, study, previous)
-    for prior in order[:index]:
-        if prior["stage"] != stage:
-            continue
-        if (prior["after"] or prior["briefing"]) and disposition(
-            db, study, prior
-        ) is None:
-            continue
-        key = pinned(db, "plan", fingerprint([study, prior["id"]]))
-        result = db.load(pinned(db, "receipt", key), "trial-result/1")
-        session = db.load(result["receipt"], "trial-session/1")
-        require(
-            session["authority"] == key and not session["synthetic"], "order violation"
-        )
-        if not result["valid"] or session["incomplete"]:
-            review = db.load(
-                pinned(db, "seal", fingerprint([key, "incident"])), "study-incident/1"
-            )
-            require(
-                review["result"] == fingerprint(result) and review["continue"] is True,
-                "unresolved incident",
-            )
-            mirrored(db, review["evidence"])
-    return row
+    history = _prefix(db, study, order, index)
+    if index % CONTROL_INTERVAL == 0 or history.incident:
+        history.control(index)
+    history.conditions(reg)
+    return order[index]

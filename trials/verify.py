@@ -276,8 +276,36 @@ def access(raw, conditions):
             guard(meta["account"], limits)
         except ProviderError as exc:
             raise ValueError("subscription guard failed") from exc
+    samples = meta["included"]
+    service = check_id(conditions["service_identity"])
     require(
-        len(meta["limits"]) >= sum(e["event"] == "request_sent" for e in raw["events"]),
+        meta["service"] == service and samples and samples[0]["service"] == service,
+        "service mismatch",
+    )
+    require(
+        all(sample.get("service") == service for sample in samples[:-1]),
+        "observable service drift",
+    )
+    indexes = [s["index"] for s in samples]
+    require(
+        indexes
+        and all(type(i) is int and 0 <= i < len(meta["limits"]) for i in indexes)
+        and indexes == sorted(set(indexes))
+        and all(s["allowed"] is True and s["consistent"] is True for s in samples),
+        "unconfirmed included usage",
+    )
+    sent = [e["capacity"] for e in raw["events"] if e["event"] == "request_sent"]
+    require(
+        all(s.get("service") == service for s in samples[1 : 1 + len(sent)]),
+        "request service drift",
+    )
+    require(
+        len(samples) == len(sent) + 1
+        or (len(samples) == len(sent) + 2 and raw.get("incomplete") is True),
+        "unlinked capacity read",
+    )
+    require(
+        all(type(i) is int for i in sent) and sent == indexes[1 : 1 + len(sent)],
         "missing capacity samples",
     )
     if conditions["image"].startswith("sha256:"):
@@ -295,6 +323,10 @@ def _verify(db, digest):
     reg = None
     if authority is not None:
         cfg, reg, release = released(db, authority, historical=True)
+        if reg["neutral"] and release["index"] == 1:
+            from .release import earlier_exercise
+
+            earlier_exercise(db, release)
         access(raw, reg["conditions"])
         start = db.load(pinned(db, "start", authority), "trial-start/1")
         require(

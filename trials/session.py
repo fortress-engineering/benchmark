@@ -7,7 +7,7 @@ import time
 from campaigns.archive import fingerprint, identity
 from .grading import validate_verdict
 from execution.provider import ProviderError
-from execution.subscription import Codex, guard
+from execution.subscription import Codex
 
 from .release import MODEL, approved, verify_config
 from .workspace import GUIDE, EDITS, PAGES, Workspace, decode, require
@@ -16,33 +16,11 @@ from .workspace import GUIDE, EDITS, PAGES, Workspace, decode, require
 class _Subscription(Codex):
     """Retain visible responses and usage. Never archive private reasoning events."""
 
-    def check(self, deadline):
-        account = (
-            self.rpc("account/read", dict(refreshToken=False), deadline)["account"]
-            or {}
-        )
-        limits = self.rpc("account/rateLimits/read", {}, deadline)["rateLimits"]
-        self.account = {name: account.get(name) for name in ("type", "planType")}
-        self.meta["account"] = self.account.copy()
-        self.check_limits(limits)
-
-    def check_limits(self, limits):
-        # Retain capacity evidence even for a refusal, never account identity or credentials.
-        self.meta["limits"].append(limits)
-        guard(self.account, limits)
-        for name in ("primary", "secondary"):
-            window = limits.get(name)
-            if window is not None and type(window.get("usedPercent")) not in (
-                int,
-                float,
-            ):
-                raise ProviderError("invalid subscription telemetry")
-
     def rpc(self, method, params, deadline):
         if method == "turn/start":
             if time.monotonic() >= deadline:
                 raise TimeoutError()
-            self.mark("request_sent")
+            self.mark("request_sent", capacity=self.capacity)
         result = super().rpc(method, params, deadline)
         if method == "turn/start":
             turn = result["turn"]["id"]
@@ -239,6 +217,7 @@ def _session(db, *, config=None, actions=None, authority=None, evaluate=None):
         )
         db.pin("start", authority, claim)
         agent = _Subscription(MODEL, "low", reg["tariff"])
+        agent.service_pin = reg["conditions"]["service_identity"]
     else:
         config = verify_config(db, config)
         db.save(config)
@@ -355,6 +334,9 @@ def _session(db, *, config=None, actions=None, authority=None, evaluate=None):
                 "unverified isolation or configuration",
                 "unregistered activity",
                 "model or context changed",
+                "observable service drift",
+                "provider throttle",
+                "provider interruption",
                 "cross-thread event",
                 "cross-turn event",
                 "ambiguous message",

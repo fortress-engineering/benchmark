@@ -1,6 +1,7 @@
 """Content-bound preparation. Consent and signer authentication are external decisions."""
 
 import sys
+import os
 from pathlib import Path
 
 from campaigns.archive import canonical, check_id, fingerprint, identity
@@ -33,10 +34,17 @@ def conditions():
         "execution/sandbox.py",
         "execution/Dockerfile",
         "campaigns/study.py",
+        "measurements/interference.py",
+        "measurements/__init__.py",
+        "measurements/inference.py",
+        "measurements/enrollment.py",
         "campaigns/native.py",
         "campaigns/judge.py",
     ]
     return dict(
+        amendment="observable-service/1",
+        service_identity=check_id(os.environ.get("BENCHMARK_SERVICE")),
+        subscription="shared-included",
         model=MODEL,
         reasoning="low",
         service="default",
@@ -291,7 +299,18 @@ def earlier_exercise(db, release):
 
     if release["index"] == 1:
         earlier = pinned(db, "plan", fingerprint([release["registration"], 0]))
-        result = verify(db, pinned(db, "receipt", earlier))
+        first = db.load(earlier, "trial-release/1")
+        require(
+            first["registration"] == release["registration"] and first["index"] == 0,
+            "wrong reading authority",
+        )
+        digest = pinned(db, "receipt", earlier)
+        outcome = db.load(digest, "trial-result/1")
+        require(
+            db.load(outcome["receipt"], "trial-session/1")["authority"] == earlier,
+            "wrong reading receipt",
+        )
+        result = verify(db, digest)
         raw = db.load(result["receipt"], "trial-session/1")
         require(
             result["valid"]
@@ -301,6 +320,32 @@ def earlier_exercise(db, release):
             and raw["submissions"],
             "calibration hold",
         )
+        import json
+        from measurements.interference import assess
+
+        pair = db.load(release["study"], "neutral-pair/1")
+        rubric = db.load(pair["rubric"], "neutral-truth/1")
+        answer = json.loads(db.read(raw["submissions"][-1]["answer"]))
+        require(
+            canonical(answer) == canonical(rubric["answers"])
+            and raw["accounting"]
+            and all(
+                raw["accounting"].get(k) is not None
+                for k in ("input", "output", "cached", "reasoning")
+            )
+            and assess(raw, result)["recommendation"] == "continue",
+            "unqualified first neutral result",
+        )
+        verdict = pinned(db, "seal", fingerprint([earlier, "reading"]))
+        review = db.load(verdict, "neutral-reading/1")
+        reg = db.load(release["registration"], "trial-registration/1")
+        require(
+            review["result"] == fingerprint(result)
+            and review["reviewer"] == reg["reviewer"]
+            and review["passed"] is True,
+            "reading review",
+        )
+        mirrored(db, review["evidence"])
 
 
 def validate(db, registration, index, config, gates, *, historical=False):
@@ -418,6 +463,10 @@ def approved(db, authority, evaluate):
     if reg["neutral"]:
         require(evaluate is None, "neutral is unscored")
         earlier_exercise(db, release)
+        if "study" in db.load(reg["study"], "neutral-pair/1"):
+            from campaigns.study import control_eligible
+
+            control_eligible(db, reg)
     else:
         truth = db.load(release["truth"], "trial-truth/1")
         require(

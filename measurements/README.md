@@ -117,6 +117,60 @@ and coding. Digests alone cannot establish authorship or experimental validity.
 aggregate handles and denominator arithmetic for existing consumers. Neither
 low-level function authorizes a comparison or certifies a product.
 
+## Shared subscription monitoring
+
+Other authorized work may use the subscription during a study. Keep trial
+dispatch serial. After each attempt, reconstruct the private monitoring row
+from its independently retained result digest.
+
+```python
+from measurements.interference import assess, summarize
+from trials import verify
+
+rows = []
+for digest in attempted_in_order:
+    if digest is None:
+        rows.append(None)
+        continue
+    result = verify(db, digest)
+    rows.append(assess(db.load(result["receipt"], "trial-session/1"), result))
+report = summarize(rows)
+```
+
+Reconcile the list against the start claims. A missing result or failed
+verification requires a pause and incident review. Retain the claim and
+available journal. Never retry the slot. Store all rows with their assigned
+positions, even if a later review clears the incident. Keep calibration and
+scored cohorts separate. Monitoring cannot certify completeness, authorize a
+start, establish eligibility or replace enrollment.
+
+* Pause future starts on an invalid session, worker or provider interruption,
+  grading error, service drift, explicit throttle, rate limit, reserve at
+  95 percent used in either window, or uncertain included capacity. Inspect
+  the recorded signals and recheck the affected conditions before resuming.
+  Synthetic evidence also cannot support continuation. A historical incident
+  stays visible in the summary after review.
+* Keep all valid attempts, including slow failures, timeouts and timely
+  submissions that earned credit before timeout. A monitoring flag never
+  changes a verdict. Latency alone cannot identify throttling, shared use,
+  model reasoning time or cause. Compare distributions by frozen condition,
+  task and order alongside the full results. Avoid dropping outliers,
+  subtracting waits or selecting replacements after observing outcomes.
+* Capacity samples retain order, observed utilization, reset times when known
+  and indexed direct checks. An asynchronous update has no direct check.
+  Peaks describe sampled utilization. A change may cross a reset and includes
+  activity outside this study. No per-user consumption or cost follows.
+* The session components partition the full monotonic clock. Grading is
+  separate. Request time sums acknowledgement, wait and delivery, including
+  observed portions of unfinished requests. Without a visible delta, the
+  wait component spans the unsplit response and first-visible latency stays
+  unknown. Per-turn completion time runs from send to action. An unfinished
+  request contributes a lower bound through timeout or interruption, listed
+  separately from completed durations. The summary reports counts, missing
+  values, median, median absolute deviation and range for valid live timings.
+  Retain individual invalid rows and their full session plus review overhead.
+  Missing receipts have unknown costs.
+
 ## Interpretation
 
 Pool counts and costs before dividing. Include failed attempts, keep invalid
