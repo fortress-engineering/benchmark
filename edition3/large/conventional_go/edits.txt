@@ -1,0 +1,16 @@
+internal/shop/shop.go
+type Command struct {
+=>
+type Command struct {
+Case, Actor, Role, Currency string
+Points int
+@@ internal/shop/shop.go
+type Operations struct {
+=>
+type Operations struct {
+forms.Support
+@@ internal/shop/shop.go
+case "route","pack","unpack":return s.manifest(c)
+=>
+case "route","pack","unpack":return s.manifest(c)
+case "claim","approve","deny","redeem":return s.service(c)

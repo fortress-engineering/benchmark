@@ -1,0 +1,101 @@
+internal/commerce/messages.go
+type Command struct {
+=>
+type Command struct {
+Language string
+PO, Supplier, Lot, Bill string
+Amount int
+@@ internal/commerce/messages.go
+type Operations struct {
+=>
+type Operations struct {
+forms.Network
+forms.Supply
+@@ internal/commerce/desk.go
+switch c.Op {
+=>
+switch c.Op {
+case "purchase","authorize","void","receive","grade","invoice","settle":return d.procure(c)
+case "budget","countersign","interpret","inspect","recover":return d.assure(c)
+@@ internal/commerce/desk.go
+"orders/internal/care"
+=>
+"orders/internal/care"
+"orders/internal/returns"
+@@ internal/commerce/desk.go
+type Desk struct {
+=>
+type Desk struct {
+returns returns.Ledger
+@@ internal/commerce/desk.go
+return &Desk{care.New(),
+=>
+return &Desk{returns.Ledger{},care.New(),
+@@ internal/commerce/desk.go
+state.Day = d.day
+=>
+state.Inspections=d.returns.View()
+state.Budgets=d.care.Budgets()
+state.Languages=d.care.Interpreters()
+state.Day = d.day
+@@ internal/care/register.go
+type Ticket struct{
+=>
+type Ticket struct {
+market,language string
+
+@@ internal/care/register.go
+type Register struct{
+=>
+type Register struct {
+limits map[string]int
+
+@@ internal/care/register.go
+&Register{map
+=>
+&Register{map[string]int{},map
+@@ internal/care/register.go
+File(key, id, actor, name string
+=>
+File(market,key, id, actor, name string
+@@ internal/care/register.go
+r.tickets[key] = &Ticket{forms.Claim{
+=>
+if cap,ok:=r.limits[market];ok&&points>cap-r.Used(market){return "budget"}
+r.tickets[key] = &Ticket{market:market,award:forms.Claim{
+@@ internal/care/register.go
+approve bool)
+=>
+approve,governed bool)
+@@ internal/care/register.go
+a.Status = "approved"
+=>
+a.Status = "approved"
+if governed{a.Status="audited";a.Reviewer=actor}
+@@ internal/commerce/support.go
+d.care.File(c.Case
+=>
+d.care.File(d.shipping.Snapshot().Routes[c.ID].Country,c.Case
+@@ internal/commerce/support.go
+c.Op == "approve")
+=>
+c.Op == "approve",d.care.Governed(t))
+@@ internal/commerce/desk.go
+"orders/internal/returns"
+=>
+"orders/internal/returns"
+"orders/internal/procurement"
+@@ internal/commerce/desk.go
+type Desk struct {
+=>
+type Desk struct {
+purchases *procurement.Office
+@@ internal/commerce/desk.go
+return &Desk{returns.Ledger{},
+=>
+return &Desk{procurement.Open(),returns.Ledger{},
+@@ internal/commerce/desk.go
+state.Day = d.day
+=>
+state.Supply=d.purchases.Snapshot()
+state.Day = d.day

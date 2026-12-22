@@ -1,0 +1,31 @@
+internal/usecase/messages.go
+type Command struct {
+=>
+type Command struct {
+Case, Actor, Role, Currency string
+Points int
+@@ internal/usecase/messages.go
+type Operations struct {
+=>
+type Operations struct {
+forms.Support
+@@ internal/usecase/routing.go
+switch c.Op {
+=>
+switch c.Op {
+case "claim","approve","deny","redeem":return i.support(b,c)
+@@ internal/usecase/orders.go
+type Book struct {
+=>
+type Book struct {
+Awards entity.Fund
+@@ internal/usecase/orders.go
+s.Day = b.Day
+=>
+s.Claims=b.Awards.Records()
+s.Day = b.Day
+@@ internal/usecase/routing.go
+type Directory interface {
+=>
+type Directory interface {
+Currency(locale,key string)string

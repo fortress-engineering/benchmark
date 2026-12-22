@@ -6,7 +6,9 @@ A reproducible study of software engineering practices. The initial question is 
 
 ## Current research platform
 
-[Edition 2](edition2/README.md) defines the new measurement registry, experiments and offline qualification path. [Coverage](edition2/coverage.md) maps evidence requirements and activation gates. The sections below preserve the original subscription study. Neither series authorizes live runs or public release.
+[Edition 3](edition3/README.md) extends the order study across four scales. Its [study protocol](edition3/study.md) separates offline qualification from future live admission.
+
+[Edition 2](edition2/README.md) defines the measurement registry, experiments and offline qualification path. [Coverage](edition2/coverage.md) maps evidence requirements and activation gates. The sections below preserve the original subscription study. No series authorizes live runs or public release.
 
 ## Research map
 

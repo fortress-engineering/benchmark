@@ -1,0 +1,39 @@
+internal/usecase/messages.go
+package usecase
+=>
+package usecase
+import "orders/internal/forms"
+@@ internal/usecase/messages.go
+type Command struct {
+=>
+type Command struct {
+Country, Region, Book, Locale, Parcel string
+@@ internal/usecase/messages.go
+type Operations struct {
+=>
+type Operations struct {
+forms.Dispatch
+@@ internal/usecase/orders.go
+type Book struct {
+=>
+type Book struct {
+Manifest entity.Manifest
+@@ internal/usecase/orders.go
+type Gateway interface {
+=>
+type Gateway interface {
+Directory
+@@ internal/usecase/orders.go
+code := b.process(c)
+=>
+code := i.handle(&b,c)
+@@ internal/usecase/orders.go
+s.Day = b.Day
+=>
+s.Dispatch=b.Manifest.View()
+s.Day = b.Day
+@@ internal/usecase/orders.go
+old := sale.Captured()
+=>
+if c.Op=="ship" && sale.Phase=="paid" && !sale.Held && !b.Manifest.Ready(c.ID,sale.Quantity){return "incomplete"}
+old := sale.Captured()

@@ -1,0 +1,40 @@
+internal/core/messages.go
+type Command struct {
+=>
+type Command struct {
+Language string
+PO, Supplier, Lot, Bill string
+Amount int
+@@ internal/core/messages.go
+type Operations struct {
+=>
+type Operations struct {
+forms.Network
+forms.Supply
+@@ internal/core/service.go
+switch c.Op {
+=>
+switch c.Op {
+case "purchase","authorize","void","receive","grade","invoice","settle":return s.procure(c,data)
+case "budget","countersign","interpret","inspect","recover":return s.control(c,data)
+@@ internal/core/service.go
+type Store interface {
+=>
+type Store interface {
+Network
+@@ internal/core/care.go
+s.store.SaveCase(c.Case, x)
+=>
+if c.Op=="approve"&&d.Budgets[d.Routes[x.ID].Country]>0{x.Status="audited";x.Reviewer=c.Actor}
+s.store.SaveCase(c.Case, x)
+@@ internal/core/care.go
+s.store.SaveCase(c.Case, forms.Claim{
+=>
+region:=d.Routes[c.ID].Country
+if ceiling,ok:=d.Budgets[region];ok&&!fits(d,region,ceiling,c.Points){return "budget"}
+s.store.SaveCase(c.Case, forms.Claim{
+@@ internal/core/service.go
+type Store interface {
+=>
+type Store interface {
+Procurement

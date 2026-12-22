@@ -1,0 +1,44 @@
+internal/commerce/messages.go
+package commerce
+=>
+package commerce
+import "orders/internal/forms"
+@@ internal/commerce/messages.go
+type Command struct {
+=>
+type Command struct {
+Country, Region, Book, Locale, Parcel string
+@@ internal/commerce/messages.go
+type Operations struct {
+=>
+type Operations struct {
+forms.Dispatch
+@@ internal/commerce/desk.go
+"orders/internal/notifications"
+=>
+"orders/internal/notifications"
+"orders/internal/dispatch"
+@@ internal/commerce/desk.go
+type Desk struct {
+=>
+type Desk struct {
+shipping *dispatch.Registry
+@@ internal/commerce/desk.go
+return &Desk{0,
+=>
+return &Desk{dispatch.Open(),0,
+@@ internal/commerce/desk.go
+state.Day = d.day
+=>
+state.Dispatch=d.shipping.Snapshot()
+state.Day = d.day
+@@ internal/commerce/desk.go
+switch c.Op {
+=>
+switch c.Op {
+case "route","pack","unpack":return d.prepare(c)
+@@ internal/commerce/desk.go
+event, code := order.Apply
+=>
+if c.Op=="ship" && order.Stage()=="paid" && !order.Held() && !d.shipping.Complete(c.ID){return "incomplete"}
+event, code := order.Apply
