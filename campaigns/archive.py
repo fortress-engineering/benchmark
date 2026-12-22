@@ -37,7 +37,24 @@ class Archive:
         check_id(key)
         return self.root / 'objects' / key[:2] / key[2:]
 
+    def confined(self, path):
+        # Never follow a redirected object prefix or a redirected withdrawal pin.
+        for component in (path, *path.parents):
+            if component == self.root:
+                return path
+            if component.is_symlink() or component.is_junction():
+                raise ValueError('linked archive entry')
+        raise ValueError('outside archive')
+
     def install(self, path, data):
+        self.confined(path)
+        # Existing blobs remain immutable. Check actual bytes on every
+        # volume without creating and flushing another copy of each one.
+        if path.exists() or path.is_symlink():
+            if (path.is_symlink() or not path.resolve().is_relative_to(self.root)
+                    or path.read_bytes() != data):
+                raise ValueError('refusing to replace immutable object')
+            return
         path.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as temp:
             try:
@@ -69,7 +86,7 @@ class Archive:
         return key
 
     def read(self, key):
-        path = self.path(key)
+        path = self.confined(self.path(key))
         if path.is_symlink() or not path.resolve().is_relative_to(self.root):
             raise ValueError('invalid archive path')
         data = path.read_bytes()
@@ -97,7 +114,7 @@ class Archive:
         if namespace not in ('plan', 'registration', 'start', 'receipt', 'seal', 'correction'):
             raise ValueError('unknown namespace')
         path = self.root/'refs'/namespace/check_id(slot)
-        return check_id(path.read_text(encoding='ascii'))
+        return check_id(self.confined(path).read_text(encoding='ascii'))
 
     def capture(self, directory):
         root = Path(directory).resolve(strict=True)

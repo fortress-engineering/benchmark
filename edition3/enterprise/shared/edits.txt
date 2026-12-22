@@ -1,9 +1,0 @@
-internal/tables/table.go
-//go:embed country subdivision currency
-=>
-//go:embed country subdivision currency language
-@@ internal/forms/claims.go
-type Claim struct {
-=>
-type Claim struct {
-Reviewer string `json:",omitempty"`

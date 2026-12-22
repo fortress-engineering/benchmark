@@ -1,0 +1,1 @@
+"""Multi-authority commercial application."""

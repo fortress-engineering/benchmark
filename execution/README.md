@@ -1,21 +1,63 @@
-# Isolated controller qualification
+# Execution boundary
 
-From the project root run `python -m unittest -v verification.test_sandbox verification.test_rehearsal`. Use Python 3.13 and the exact preloaded Linux image in worker.py. These tests use a scripted transport with synthetic source. They never need credentials. Do not supply a live model or research project to the rehearsal.
+## Turn identity
 
-## Boundaries
+Visible deltas and completions must name the active thread and turn and
+one unambiguous message ID. A partial stream must agree with the completed
+text. Usage and turn completion must refer to that same request. Unexpected
+or ambiguous activity raises a provider incident. Receipts retain the
+validated identifiers, action digest and usage totals. If the client emits
+no delta the first-visible time is unknown. This protocol requires offline
+qualification and independent continuity review before use with any client.
 
-The controller constructs one workspace from the frozen baseline. Only the task text, general instructions, local guidance, visible tool results and prior responses in that run enter the model context. The [Codex app-server](https://developers.openai.com/codex/app-server/) uses a fresh ephemeral isolatedDynamicTools thread with explicit instructions, empty tools, no environments, no capability roots, no inherited instruction sources and no MCP. All actions are JSON text processed by the controller. The app-server runs from a fresh empty directory. Verify read-only sandbox metadata, disabled network for candidate tools, model, effort and Standard tier before any turn. Require ChatGPT authentication, the registered subscription and zero supplementary capacity via account/read and account/rateLimits/read. Abort on rerouting, unexpected tools, missing isolation or model mismatch. See [Codex authentication](https://developers.openai.com/codex/auth/) and [plan limits](https://developers.openai.com/codex/pricing/). No experimental session receives supplementary skills or controller credentials.
+## Worker and subscription
 
-Editing occurs in a controller-owned snapshot map. A successful edit creates a new immutable tree. No untrusted command can modify a host directory. Each native command gets a fresh read-only materialization, empty tmpfs for builds, 2 CPU quota, 2 GiB memory, 256 PID cap, unprivileged user, no Linux capabilities, no new privileges, no external networking, no shared writable caches and no Docker socket. The image must already exist. Cold compilation counts against the run. This design favors repeatability over warm developer-machine latency. Record the cold policy and compare within the same policy only.
+The [trial session](../trials/README.md) controls a disposable workspace.
+Only the snapshot, approved input stream and a fixed native command cross
+into a fresh worker. An inactive container holds the anonymous source
+volume. The controller streams regular files there, attaches it read-only
+to a disposable worker and removes both containers and the volume at the
+end. Capture, setup and teardown are part of elapsed command cost. Worker
+CPU excludes the operator's volume transfer.
+[Sandbox checks](sandbox.py) verify the actual mount and container constraints
+before the command runs. Keep the image pinned by digest. An absent image or
+insufficient capacity is an infrastructure condition. Never run a submitted
+command directly on the operator host or mount private storage in the worker.
 
-Docker shares a kernel within its Linux host. Use dedicated disposable infrastructure for future untrusted experiments. Exclude privileged workloads, credentials and other tenants from that infrastructure. The timeout cleanup targets only the unique container name. The sleeping container entrypoint also has a bounded lifetime. After controller interruption retain the pinned start record and inspect Docker state and provider accounting before any invalidation. Never delete a start pin to repeat a slot. Worker.py is a trusted qualification probe. Only sandbox.execute implements candidate command execution.
+[Subscription access](subscription.py) binds a qualified Codex client and
+rejects other authentication, supplementary credits, ambiguous billing state
+and exhausted reserve. Keep the account exclusively available during a
+release. The controller provides the editing actions. Participant access to
+outside files, other agents, tools and previous sessions stays disabled.
 
-## Accounting
+Separate subject elapsed time, observed provider waits and worker occupancy.
+Wait duration includes opaque provider and transport activity. It cannot
+measure reasoning effort. Report reasoning token counters only where
+available. Input includes cached tokens and output includes reasoning.
+Do not add either subset again. Preserve interrupted streams and incomplete
+counters with explicit missingness.
 
-The runner receives a verified plan, slot, replacement number, controller-owned evaluator and a transport. Synthetic plans reject the live transport. Competitor slots require the exact plan identity as authorization and the live transport. A plan token is a technical guard. It does not confer permission to run experiments.
+Developer tests of the provider protocol are offline. An operator must
+independently authenticate dated signoffs, custody, the current subscription
+state and the exact authorized subject release before any live call.
 
-Use the category wall deadlines in settings.json. The clock starts after isolated thread setup and before task delivery. Model spans include protocol and availability checks. Timing covers the complete interaction through its last action. The controller retains a separate review clock. For each completed turn retain the cumulative thread counters and compute exclusive differences from the last observation, starting at zero in a fresh thread. Invocations count observable model turns. Internal retries and provider execution alone are unavailable. Incomplete telemetry is flagged and cannot support full spending claims. Only final action text, observable resource totals, tool data and reviewer evidence are retained. The controller has no live API-key transport.
+## Preparing the toolchain
 
-Allocation cost uses a declared reserved-worker rate in integer nanodollars/ms over controller wall time, including idle allocation. Apply that rate to hidden review time separately. No paid third-party tools are enabled. Worker CPU nanoseconds and peak bytes come from separate cgroup reads including worker startup and meter overhead. Timed-out or truncated commands have unavailable counters. Output caps apply independently to stdout and stderr. File telemetry counts explicit reads and paths returned by literal search. Listing names, diff output and compiler internals are not inferred as explicit file reads. Tool response bytes include UTF-8 text returned before protocol framing. Preserve both edited trees and all submissions.
+Use the pinned Go base in [worker.py](worker.py). An optional local image
+can supply a freshly unpacked Go standard library cache for every command.
+Build without a project context, network access, external packages or private
+files. On PowerShell run
 
-A complete submission is judged after the conversation. No hidden result goes back to the agent. If the budget ends after one or more complete submissions the last complete submission stands, and intervening edits remain archived. A budget exit without submission is a timeout. The controller records first and final outcomes separately. A provider exception or infrastructure incident requires review. These runs cannot be silently replayed. The synthetic rehearsal demonstrates a failed first solution, a corrected submission, distinct fresh evaluators, reconciliation with usage records, unchanged starting source and an immutable receipt.
+```powershell
+Get-Content -Raw execution/Dockerfile | docker build --network=none --pull=false --quiet -
+```
+
+Check the base layers and unchanged configuration, the added layer containing
+only a read-only regular `standard.tar`, and cache provenance. Have the
+reviewer record the actual image digest. Set `BENCHMARK_TOOLCHAIN` to that
+full immutable image ID before importing the trial modules or preparing
+the registration. A tag is refused. A different image or a change between
+primed and unprimed commands requires requalification. Do not reuse writable
+state or subject-specific compilations across commands. Run the positive
+and adverse controls with the actual image and complete exported trees.
+Use `TRIALS_DOCKER=1` to include the disposable worker integration test.

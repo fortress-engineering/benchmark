@@ -1,0 +1,149 @@
+# Measurement contracts
+
+Run from the repository root with Python 3.11 or newer.
+
+```sh
+python -B -m measurements.registry
+python -B -m unittest discover -s measurements
+```
+
+[objectives.psv](objectives.psv) names the 68 objectives, populations, independent
+truth, alternatives and guardrails. A leading minus denotes lower preference.
+`registry.registry()` expands the original definitions without changing their
+identity. The full canonical registry SHA-256 is
+`afa514f5e431ebf589e39a3dc26bb9ace7dc30615f8fa8d76f12322622e8c678`.
+A matching hash identifies a definition. Reuse of observations still requires
+independent review of enrollment, versions, tasks, clocks, treatment, platform,
+oracle and exclusions.
+
+## Scope
+
+| Channel | Evidence and permitted use |
+| --- | --- |
+| E01–E04, E08, A05, A07 | Timed submissions, turn partitions, tool outcomes, width and workflow treatments. Deadlines are exclusive at 900, 1800 or 3600 seconds. A timeout without a submission remains a failure. |
+| E05 | Separately register first and final opportunities for each decision, cell, kind and vocabulary. Use the same enrolled editors at both checkpoints. |
+| E06–E07, E09–E10 | Verified obligations, authored bytes, file paths, weighted tree distance, clean mutant replays and independently reviewed change scope. |
+| A01–A04, A06, A08–A10 | Unseen transfer, keyed retrieval, blind review and repair, cumulative histories, substitution, fixed accepted workload, command discovery and isolated interventions. |
+| X01–X04 | Fresh-editor continuation, factual accuracy, pre-edit predictions and dependency propagation. |
+| F01–F15 and 23 Standard rules | Synthetic controls only. Migration, interruption, snapshot, impact, diagnostic and compatibility checks qualify the instruments. No Fortress evaluation is enabled. |
+| R01–R06 | External studies only, including issue routing, deployment, accessibility, visual editing, language migration and adoption. R03 and R06 require consent. |
+
+## Reproducible input
+
+Use a **private** `campaigns.archive.Archive` for controls and external
+studies. Scored sessions require the [replicated trial archive](../trials/README.md).
+Save each record with `db.save`.
+References below are returned content digests. Keep the registered plan digest,
+review credentials and source receipts under independent custody. Never give a
+participant access to the archive.
+
+1. Save one `measurement-truth/1` per unit with `unit`, `objective`, `truth`
+   and a `source` reference. State any predetermined exclusion in
+   `inapplicable`. Register the challenge before collection.
+2. Save a `measurement-plan/1` with `objective`, `definition` from
+   `measure.coverage()[key]["definition"]`, `cell`, `arm`, `scale`, `protocol`
+   reference, distinct `authors` and `reviewers` lists, and `units` mapping
+   unit IDs to truth references. Select `control`, `competitor` or `field` for
+   `mode`. A control is always synthetic.
+3. Prepare a `measurement-record/1` payload with `plan`, `unit`, a unique
+   `source` receipt, `events` and `status`. Use `valid` for all valid attempts,
+   including unsuccessful attempts. An `invalid` record needs a `reason` and
+   an `incident` reference. Preserve overhead in its receipt.
+4. Two independent reviewers each save a `measurement-review/1` with
+   `reviewer`, original sheet `source` reference and `payload` set to
+   `campaigns.archive.fingerprint(payload)`. Add `reviews` mapping reviewer IDs
+   to those digests and save the record. Authenticate reviewers externally.
+   Resolve disagreements through `agreement.adjudicate` before endorsement.
+5. Run `measure.measure(db, plan, observations)` with a record reference per
+   planned unit. Supply explicit `None` for missing or inapplicable units.
+   `measure.replay(db, result["source"])` reconstructs the cell. A blocked
+   cell has an unresolved ratio, missing evidence or adverse readiness check.
+   The report keeps exclusions, known subtotals, coverage and unit diagnostics.
+
+## Scored session cells
+
+For competitor E01–E04, E08 and A05, also set `study` to the balanced
+design digest, `stage` to a single stage letter and `scope` to `stage`.
+Include **every** position for that stage, arm and scale in `units`, keyed
+by slot ID. Bind each truth to its assigned `limit_seconds`. Independently
+seal the precommitted measurement plan with `db.pin("seal", plan, plan)`.
+Only the first complete onboarding block in A supports a separate predeclared
+`scope="onboarding"` checkpoint. That checkpoint remains blocked for
+comparisons. A is a feasibility study and cannot establish profile rankings.
+
+At closure the custodian records the complete checkpoint across all arms
+and scales. `sources` maps each position ID to a trial-result digest or
+`None` when no result exists.
+
+```python
+close = db.save(dict(schema="measurement-close/1", study=study, stage=stage,
+                     scope=scope, sources=sources))
+db.pin("seal", fingerprint([study, stage, scope]), close)
+```
+
+Use each trial-result digest as the observation's `source`. Reviewers derive
+the `events` for a valid scored observation with
+`enrollment.session_events(raw, result)`. The cell independently replays the
+checkpoint against the approved releases and both stores, verifies grade
+and assignment, and derives those events again. Neutral, synthetic,
+ungraded and invalid sessions cannot supply a scored observation. Invalid
+sessions require a reviewed incident. A separate assistance study such as
+A07 uses its own externally reviewed workflow evidence.
+
+The scored path also checks both copies of the measurement input, protocol,
+unit truths, observation records, review records, incident evidence and
+their supporting sources. A correction on either store withdraws the affected
+evidence and prevents replay. Keep the original records under custody.
+Single-store controls remain available for instrument tests.
+
+Each task admits at most three timely submissions. Bounded elapsed seconds
+equal the smaller of task elapsed and ceiling in ns divided by one billion.
+Overrun never extends submission eligibility. A valid timeout retains earlier
+grades and remains in the denominator. The enrollment ledger retains actual
+task elapsed, overrun, the full session clock, review cost and invalid
+overhead in ns. Missing evidence blocks comparisons. For a child unavailable
+because of a failed ancestor or unusable reviewed card, supply `None` for
+the observation. The ledger distinguishes `blocked-parent` and `blocked-card`
+from missing, invalid and failed attempts. Report conditional results alongside
+`enrollment.chains` by task kind, including delivered divided by all assigned
+positions, with those unavailable children still in the denominator.
+
+[Examples for every objective](test_measure.py) supply exact normalized truth
+and event shapes, expected counts and archive construction. The controller and
+reviewers must independently verify the original receipts, allocation, chronology
+and coding. Digests alone cannot establish authorship or experimental validity.
+`measure.instrument(key, truth, events)` isolates one calculation.
+`registry.calculate(key, observations, evidence, expected, load)` verifies
+aggregate handles and denominator arithmetic for existing consumers. Neither
+low-level function authorizes a comparison or certifies a product.
+
+## Interpretation
+
+Pool counts and costs before dividing. Include failed attempts, keep invalid
+overhead separate, and leave unknowns and zero-denominator rates undefined.
+Input tokens partition into uncached, cached and cache-write tokens. Never add
+nested reasoning to gross output. Use one clock per comparison.
+
+`agreement.convergence` reports all, accepted and accepted-adherent cohorts,
+entropy in bits, fixed-size alignment, conditional agreement and bounds for
+joint useful agreement. Pair counts share editors. Never treat pairs as
+independent repetitions. The normalized ceiling splits classified decisions
+as evenly as integer counts permit across the vocabulary. `agreement.graph`
+preserves trace order and multiplicity.
+
+Use `transfer.transfer` to allocate matched practice and `transfer.gains` for
+same-minus-other gains and between-profile differences. Keep private context
+out of fresh-editor handoffs. For maintenance, carry actual state across steps
+and retain aborted chains.
+
+Use `inference.matched` with the frozen plan and explicit missing rows. It reports
+second arm minus first, averages repeats within task and tasks within project,
+then weights projects equally. Missing values produce worst-case bounds.
+Hierarchical bootstrap intervals require complete data, ten projects and two
+tasks per project at minimum. Declare the contrast family in advance. These
+thresholds cannot establish representativeness or power. Scales and repetitions
+within one application are not independent projects. Treat observed sign
+changes as descriptive unless adjacent matched intervals exclude zero in
+opposite directions. Pass `inference.crossings(points, SCALES)` with the
+registered ascending scale sequence. Missing intermediate ranks break adjacency.
+Keep separate dimensions, guardrails and dissent visible.

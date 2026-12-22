@@ -1,4 +1,0 @@
-internal/tables/table.go
-//go:embed country subdivision
-=>
-//go:embed country subdivision currency

@@ -1,0 +1,62 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"os"
+	"reflect"
+	"testing"
+)
+
+func decodeValue(t *testing.T, data []byte) any {
+	t.Helper()
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	var v any
+	if err := decoder.Decode(&v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func TestRetailHistories(t *testing.T) {
+	file, err := os.Open(os.Getenv("RETAIL_HISTORIES"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	scan := bufio.NewScanner(file)
+	scan.Buffer(nil, 32<<20)
+	sessions, count := 0, 0
+	for scan.Scan() {
+		var pair []json.RawMessage
+		var requests []Command
+		var replies []json.RawMessage
+		if json.Unmarshal(scan.Bytes(), &pair) != nil || len(pair) != 2 ||
+			json.Unmarshal(pair[0], &requests) != nil || json.Unmarshal(pair[1], &replies) != nil ||
+			len(requests) != len(replies) {
+			t.Fatal("invalid history", sessions)
+		}
+		run := session()
+		for i, cmd := range requests {
+			code, view := run(cmd)
+			raw, err := json.Marshal(struct {
+				Code  string
+				State State
+			}{code, view})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(decodeValue(t, replies[i]), decodeValue(t, raw)) {
+				t.Fatalf("session %d command %d differs", sessions, i)
+			}
+			count++
+		}
+		sessions++
+	}
+	if err := scan.Err(); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("sessions=%d commands=%d", sessions, count)
+}

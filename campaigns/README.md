@@ -1,40 +1,103 @@
-# Research evidence and historical comparison
+# Comparative study design
 
-## Custody
+The experimental unit is a fresh subject working on one isolated snapshot.
+The inferential unit for primary task variation is a matched scenario block,
+one subject per profile. The profiles represent four particular implementations.
+Use architecture as the exposure, retaining methodology-essential tools.
+A tooling intervention on identical bytes or an end-to-end product comparison
+requires a separate registration and its own estimand.
 
-Use Python 3.13 on a filesystem supporting hard links. The controller alone writes an Archive in an operator-restricted directory outside all Git trees and workers. Keep sensitive task packs, evaluator inputs, transcripts and patches here. Never save credentials or private reasoning. The public research repository owns definitions and reviewed release references. A synthetic report does not authorize public release.
+## Ordered stages
 
-The archive stores exact byte objects keyed by SHA-256, using canonical UTF-8 JSON (Python sorted keys, compact separators, no nonfinite numbers) for structured records. New blobs and references install by atomic create-only hard link after a flush and fsync. Retrying a byte-identical install succeeds. Replacing an existing reference fails. Never repurpose an archive path or remove failed runs. A failed process may leave unreferenced objects. Recover from the last pinned receipt, retain orphan evidence and investigate before allowing retries. There is no automatic pruning.
+Use [population.py](population.py) with a private, independently drawn
+256-bit seed. Save the complete schedule before allocation. For each scenario
+randomize profile labels and scale order. Four rows of a balanced Latin square
+give each profile each serial position once and each distinct ordered adjacency
+once across scales. Preserve realized order, human interruptions and dates.
+A neutral qualification of the client precedes any competitive wave.
 
-These are application-level immutability controls. An administrator can still delete local files. Before relying on an actual seal, preserve its identity in an independently controlled research register and copy both objects and refs to a second access-controlled, retention-locked location. For example use [S3 Object Lock](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html) with versioned retention and record exact versions. Budget capacity by unique byte lengths plus reference metadata, backup copies and requests. Preserve dependency archives and image exports under redistribution terms. If redistribution is prohibited, retain digests, acquisition instructions and reproducibility limits. Keep independent copies of correction notices and check the latest registry before displaying any past report. The verifier can detect an altered blob referenced by a pinned root. It cannot detect rollback of an entire archive and registry together or independently establish operator truthfulness.
+| Stage | Purpose | Slots per profile and scale | Maximum minutes per cell |
+|---|---|---:|---:|
+| A | Disposable feasibility for onboarding, feature, diagnosis and restructuring | 4 | 135 |
+| B | Three fresh scenarios per family, with a matched anchor and a held-out scenario | 12 | 405 |
+| D | Four additional independent attempts on the feature and restructuring anchors | 8 | 360 |
+| C | Two continuing maintenance chains, a transfer triad and a dependency replacement | 8 | 225 |
 
-## Frozen inputs
+Four scales and four profiles give 512 positions and 300 participant-hours
+at ceiling. Qualification, grading and neutral calibration are separate.
+No automatic replacement of unsuccessful attempts. Use a separately registered
+amendment for an independently diagnosed infrastructure problem or censored
+assignment. Keep the original series intact. Apply any changed assignment to
+every profile under the original ceilings and replication rule.
 
-Store opaque files with Archive.put and typed records with Archive.save. Capture clean, regular-file source exports with Archive.capture. Text permissions and timestamps are outside the snapshot contract. Never pass Git working directories, special files, executable dependencies or secrets. Archive.snapshot restores a verified tree only into a fresh destination. Abandon a partially restored destination on any error. Build authorized executable tools separately from pinned inputs.
+## Decision points
 
-1. Assemble definition/1 according to campaigns/plans.py. Every common input points at the actual artifact including environment and tool manifests, provider identity, reasoning effort, tariffs, dataset, prompts, constraints and metric implementation. Profile objects bind source, guidance, definition and legitimate tooling. Task objects bind prompt, evaluator, rubric/1 criteria and concealed holdout. Bindings associate each profile/task with the exact starting tree and private answer key. Only diagnostics permits a different starting tree. Protect low-entropy private material by including a fresh random secret nonce in each sealed task envelope. Do not publish individual answer hashes.
-2. Freeze the plan with an independently generated 64-hex seed. Each repetition shuffles every profile/task combination once. Archive the generated schedule and exact Python environment. Preserve timestamps in UTC. Use separate definitions for synthetic fixtures and scored research. Only the four qualified profile names are eligible for future competitor plans. Admission of Fortress requires a later policy revision and documented 1.0 RC readiness.
-3. For each slot, derive expected inputs using campaigns.history.expected. The fingerprint of these inputs is the run ID. Save the actual candidate snapshot, build or answer bytes and evaluator evidence. Each judgment/1 binds run, source, output, evaluator and complete rubric observations. Preserve independent acceptance observations even if methodology-specific tools disagree. Never accept an agent's assertion as the evaluator record.
-4. Pass observation/1 with those inputs, transcript, provider and process logs, tool telemetry, usage and submissions to receipt. See verification/test_archive.py for a complete synthetic fixture and evaluation/README.md for units. Only documented invalid results permit a new replacement index. A valid failed attempt consumes its slot. Preserve links to invalid runs and charge all expenditure. Pending slots prevent sealing. Exhausted invalid slots produce an incomplete report. An invalid task or isolation breach bars reuse of that cell pending a new qualification.
-5. Seal completed populations. Rebuild the report from raw records to verify receipt lineage, judgments, valid counts, charge identity and derived measurements. Retain the exact analysis code and runtime with the original seal. If a correction is required, append a reason, supporting evidence and optional new seal via campaigns.history.correct. The old seal remains addressable. Never silently rewrite a historical chart.
+1. Perform a complete onboarding block as an interface test. Stop on interface
+   failure or truth contradiction. Review feasibility before B, pooling family
+   outcomes with profile names concealed. Flag 0–3 or 15–16 accepted of 16,
+   eight or more stopping at one point, or over two invalid sessions. These
+   are review triggers. A ceiling can be useful as a control. Always retain
+   the A outcomes separately.
+2. Freeze B before revealing allocation. Use identical business consequences
+   and resource budgets across architectures. Match cross-scale anchors by
+   obligation and require profile-independent tests. Analyze larger integration
+   changes as a distinct stratum. Never constrain changed paths or require an
+   inefficient topology. Subjects cannot see other profiles or old outcomes.
+3. Use each nominated B anchor once in its five-observation convergence cell.
+   D supplies four further attempts with exactly the same brief, tests and
+   baseline. Never treat them as five distinct scenarios. Compare first
+   submission, final submission and missingness separately. Keep failures in
+   completion denominators. Report pairwise agreement and underlying decision
+   distributions. Show uncertainty and comparable solution counts.
+4. C starts from each accepted B anchor for maintenance, then passes the
+   accepted result to a different developer. A missing or failed parent
+   blocks the descendant. Use a separate clean starting snapshot to produce
+   a handoff card, with and without that reviewed card for two new readers.
+   Keep the underlying questions identical. Never pass a transcript, answer
+   key or hidden evaluation. Replacement concerns a software dependency.
 
-## Offline operation
+Record the unconditional probability of traversing each chain alongside
+results conditional on an accepted predecessor. Report separate numbers for
+unavailable and failed slots. First-attempt, total and conditional costs
+answer different questions. No superiority claim follows from a single
+structural measure, conditioning on successes alone or forced ranks.
 
-From the repository root use these read-only or local export commands. ARCHIVE is the restored private archive, SEAL is an independently retained digest, PLAN and REVIEW are the corresponding immutable identities. OUT must be disjoint from the evidence store.
+## Study custody
 
-    python -m publication.research ARCHIVE SEAL --verify
-    python -m publication.research ARCHIVE SEAL --export OUT
-    python -m publication.research ARCHIVE SEAL --eligible PLAN REVIEW
-    python -m publication.research ARCHIVE SEAL --compare SECOND_SEAL REVIEW
+The [study coordinator](study.py) freezes a map of scale and profile to
+complete snapshot and a map of scale, family and scenario to stimulus.
+Both arms of the transfer contrast use the same examination. Each stimulus
+binds a single brief and check plan, plus per-profile base, actual export,
+oracle and independent qualification. The exported version may vary from
+the base only for diagnosis. Seal the wave after independent review, then
+nominate positions in the original order and use the
+[trial release protocol](../trials/README.md). A reviewed predecessor may
+supply a changed snapshot or a transfer card. Neither has a digest until
+its own result has closed. Never approve a placeholder.
 
-Verify prints the current product digest. Compare the digest with the independent register at the same correction status. Export writes v1/<product digest>/report.json locally. No command uploads evidence or calls a model. A restore drill must copy the complete archive to a different directory, rerun verify, and demonstrate rejection after substituting a blob in the drill copy. Keep historical runtime versions for byte-identical recomputation.
+The scheduler checks the wave binding and prior receipts before each scored
+start. Unresolved incidents stop advancement. At the first monitoring block
+and each full stage, reconcile all positions. Independently seal the
+measurement-close/1 at the study, stage and scope key. A study-decision/1
+must reference that exact closure, record the review evidence and explicitly
+authorize advancement. Seal the decision at `fingerprint([closure,"advance"])`.
 
-## Requalification
+A study-incident/1 records result, evidence and a Boolean continue decision
+under the independent seal at `fingerprint([authority,"incident"])`. A
+decision to continue never converts an incident into a successful result.
 
-Require a continuity/1 record for the exact baseline seal and target plan. Record the responsible reviewer, UTC reviewed and expires timestamps, Boolean verified finding, exposed task labels, and content identities for provider identity, neutral sentinels, concurrent controls and exposure review. A reviewer must establish the exact pinned provider snapshot or independently documented equivalent continuity. An unchanged alias and a small passing sample alone are insufficient. When unavailable, set verified to false and start a fresh concurrent series. The code verifies evidence presence, review interval, bindings and status. Human assessment of equivalence remains a declared judgment.
+## Independent grading
 
-A change to a common input, including pricing for direct cost comparisons, expires all cells. Changing a profile expires that arm. Changing task content expires that task. A changed key or starting state affects the corresponding intersection. Retire exposed tasks. Only active controls with equivalent conditions, complete valid samples and no unresolved integrity incidents can be reused. Register only required new executions. Unchanged historical controls may be absent from the new schedule and still participate in comparisons. The comparison command reports before and after values, absolute changes and relative changes with nonzero denominators. It rejects overlapping request identities. Record new profile versions under distinct treatment labels when policy allows. Never treat a new model series as an improvement to a methodology.
-
-## Website contract
-
-The website consumes website/1 using a pinned product digest and an independently reviewed current-status index. Join cells to individual rows by cell, and use seal, plan, slot, replacement and receipt evidence identifiers for provenance. Units are explicit in the product and the measurement protocol. Keep incomplete, synthetic and withdrawn records conspicuously marked and out of scored comparisons. Expose failure rates, observed points, missingness, costs and uncertainty together. comparison/1 is the authorized pairing output, with per-cell eligibility decisions. Never compute new claim eligibility in the website. Any new incompatible schema needs its own version and reader. Verify a new export before changing the selected digest, and roll back only to an eligible prior digest. Release review must check licensing, inadvertent disclosure, redaction and current withdrawal status before external distribution.
+The [behavioral judge](judge.py) binds a task-oracle/1 to an immutable
+implementation digest. For reading, require a keyed JSON response including
+source evidence and check independently reviewed alternatives. For changes,
+identify one affected module and allowed file classes. Require the original
+tests and module files intact, additive test files, a complete native pass,
+and a failing assertion on a reviewed preimage or adverse control. See
+[native assessment](native.py). Run external command histories against the
+result in separate workers. Compare complete ordered replies, distinguishing
+null, empty, Boolean and numeric values. Missing worker evidence is an
+incident. A failed prerequisite blocks downstream checks and retains the
+reason. Preserve independent assessment of semantics, genuine test attribution,
+scope, architectural decisions and legitimate alternate answers. Do not use
+a strict answer key alone to decide claims about architectural quality.

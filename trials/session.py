@@ -1,0 +1,472 @@
+"""Serial participant turns with monotonic deadlines and post-closure grading."""
+
+from collections import Counter
+import secrets
+import time
+
+from campaigns.archive import fingerprint, identity
+from .grading import validate_verdict
+from execution.provider import ProviderError
+from execution.subscription import Codex, guard
+
+from .release import MODEL, approved, verify_config
+from .workspace import GUIDE, EDITS, PAGES, Workspace, decode, require
+
+
+class _Subscription(Codex):
+    """Retain visible responses and usage. Never archive private reasoning events."""
+
+    def check(self, deadline):
+        account = (
+            self.rpc("account/read", dict(refreshToken=False), deadline)["account"]
+            or {}
+        )
+        limits = self.rpc("account/rateLimits/read", {}, deadline)["rateLimits"]
+        self.account = {name: account.get(name) for name in ("type", "planType")}
+        self.meta["account"] = self.account.copy()
+        self.check_limits(limits)
+
+    def check_limits(self, limits):
+        # Retain capacity evidence even for a refusal, never account identity or credentials.
+        self.meta["limits"].append(limits)
+        guard(self.account, limits)
+        for name in ("primary", "secondary"):
+            window = limits.get(name)
+            if window is not None and type(window.get("usedPercent")) not in (
+                int,
+                float,
+            ):
+                raise ProviderError("invalid subscription telemetry")
+
+    def rpc(self, method, params, deadline):
+        if method == "turn/start":
+            if time.monotonic() >= deadline:
+                raise TimeoutError()
+            self.mark("request_sent")
+        result = super().rpc(method, params, deadline)
+        if method == "turn/start":
+            turn = result["turn"]["id"]
+            if not turn or any(row["request"] == turn for row in self.requests):
+                raise ProviderError("invalid turn id")
+            self.mark("request_accepted", thread=self.meta["thread"], turn=turn)
+        return result
+
+    def receive(self, deadline):
+        if time.monotonic() >= deadline:
+            raise TimeoutError()
+        event = super().receive(deadline)
+        method = event.get("method")
+        params = event.get("params") or {}
+        thread = self.meta.get("thread")
+        if thread and params.get("threadId", thread) != thread:
+            raise ProviderError("cross-thread event")
+        if method == "account/rateLimits/updated" and hasattr(self, "account"):
+            self.check_limits(params["rateLimits"])
+        if method in {"item/started", "item/completed"}:
+            if params["item"]["type"] not in {
+                "agentMessage",
+                "userMessage",
+                "reasoning",
+            }:
+                raise ProviderError("unregistered activity")
+        return event
+
+    def visible(self, turn, item):
+        self.mark("first_visible", turn=turn, item=item)
+
+
+class _Script:
+    def __init__(self, actions):
+        self.actions = iter(actions)
+        self.meta = {"synthetic": True}
+        self.requests = []
+        self.log = []
+
+    def open(self, instructions):
+        pass
+
+    def next(self, messages, budget, timeout):
+        self.mark("request_sent")
+        self.mark("request_accepted")
+        text = next(self.actions, None)
+        if text is None:
+            raise TimeoutError()
+        self.mark("first_visible")
+        require(isinstance(text, str), "script requires strings")
+        return text
+
+    def close(self):
+        pass
+
+
+def accounting(rows, incomplete, outside_tariff):
+    """Cache components are included in gross input. No actual subscription price is inferred."""
+    if not rows or incomplete:
+        return None
+    totals = {}
+    for name in ("input", "cached", "writes", "output", "reasoning"):
+        values = [r[name] for r in rows]
+        require(
+            all(v is None or (type(v) is int and v >= 0) for v in values),
+            "invalid usage",
+        )
+        totals[name] = None if None in values else sum(values)
+    for r in rows:
+        if r["input"] is not None:
+            require(
+                (r["cached"] or 0) + (r["writes"] or 0) <= r["input"],
+                "cache exceeds input",
+            )
+        if r["output"] is not None:
+            require((r["reasoning"] or 0) <= r["output"], "reasoning exceeds output")
+    totals["uncached"] = None
+    if all(totals[k] is not None for k in ("input", "cached", "writes")):
+        totals["uncached"] = totals["input"] - totals["cached"] - totals["writes"]
+    tariff = rows[0]["tariff"]
+    price = None
+    if tariff and not outside_tariff and all(totals[k] is not None for k in tariff):
+        price = sum(v * totals[k] for k, v in tariff.items())
+    return dict(
+        **totals,
+        invocations=len(rows),
+        delegated=0,
+        inference_nusd=price,
+        cost_basis="estimated_api_equivalent",
+        actual_subscription_nusd=None,
+    )
+
+
+def observations(events, tools, messages, submissions, ceiling):
+    components = Counter()
+    turns = []
+    current = None
+    opened = None
+    for e, n in zip(events, events[1:]):
+        name = e["event"]
+        stamp = e["ns"]
+        require(n["ns"] >= stamp, "clock regression")
+        phase = {
+            "request_sent": "request_ack",
+            "request_accepted": "response_wait",
+            "first_visible": "response_delivery",
+            "action": "parse",
+            "start": "setup",
+            "stop": "cleanup",
+            "saved": "controller",
+            "opened": "controller",
+            "submission": "controller",
+        }.get(name, name)
+        components[phase] += n["ns"] - stamp
+        if name == "opened":
+            opened = stamp
+        if name == "preflight":
+            current = {"preflight": stamp}
+        if name == "request_sent":
+            turns.append(current)
+            current["status"] = "outstanding"
+        if name in ("request_sent", "request_accepted", "first_visible", "action"):
+            current[name] = stamp
+        if "parse" in e:
+            current["status"] = e["parse"]
+    stop = events[-2]["ns"]
+    elapsed = stop - opened if opened is not None else None
+    for turn in turns:
+        for metric, left, right in (
+            ("setup_ns", "preflight", "request_sent"),
+            ("ack_ns", "request_sent", "request_accepted"),
+            ("visible_ns", "request_accepted", "first_visible"),
+            ("delivery_ns", "first_visible", "action"),
+            ("response_ns", "request_accepted", "action"),
+        ):
+            turn[metric] = (
+                turn[right] - turn[left] if left in turn and right in turn else None
+            )
+        turn["outstanding_ns"] = (
+            stop - turn["request_sent"] if turn["status"] == "outstanding" else None
+        )
+    classes = Counter(t["status"] for t in turns if t["status"] != "outstanding")
+    stamps = [s["ns"] for s in submissions]
+    timing = dict(
+        turns=turns,
+        elapsed_ns=elapsed,
+        ceiling_ns=ceiling,
+        overrun_ns=max(0, elapsed - ceiling) if elapsed is not None else None,
+        classes=dict(classes),
+        closed=classes.total(),
+        malformed=classes.total() - classes["ok"],
+        first_submission_ns=stamps[0] if stamps else None,
+        correction_ns=elapsed - stamps[0] if stamps else None,
+    )
+    navigation = dict(
+        actions=dict(Counter(t["action"] for t in tools)),
+        fixed_bytes=sum(len(m["content"].encode()) for m in messages[:2]),
+        retrieved_bytes=sum(t["bytes"] for t in tools),
+        unique=sum(t["unique"] for t in tools),
+        repeated=sum(t["repeated"] for t in tools),
+    )
+    return dict(components_ns=dict(components), timing=timing, navigation=navigation)
+
+
+def instructions_for(config, guide=GUIDE):
+    return (
+        guide
+        + f"Time limit {config['minutes']} minutes. "
+        + ("Read only." if config["readonly"] else "Editing allowed.")
+    )
+
+
+def stage_for(op):
+    if op in EDITS:
+        return "edit"
+    if op in PAGES:
+        return "explore"
+    return "build" if op == "build" else "verify"
+
+
+def _session(db, *, config=None, actions=None, authority=None, evaluate=None):
+    live = authority is not None
+    if live:
+        require(config is None and actions is None, "live inputs must be frozen")
+        config, reg = approved(db, authority, evaluate)
+        # Immutable random claim prevents two concurrent operators starting the same slot.
+        claim = db.save(
+            dict(
+                schema="trial-start/1",
+                authority=authority,
+                nonce=secrets.token_hex(32),
+                started_utc_ns=time.time_ns(),
+            )
+        )
+        db.pin("start", authority, claim)
+        agent = _Subscription(MODEL, "low", reg["tariff"])
+    else:
+        config = verify_config(db, config)
+        db.save(config)
+        agent = _Script(actions)
+    editor = Workspace(db, config)
+    instructions = instructions_for(config)
+    messages = [
+        dict(role="developer", content=instructions),
+        dict(role="user", content=config["prompt"]),
+    ]
+    events = []
+    ceiling = config["minutes"] * 60 * 10**9
+    submissions = []
+    journal = None
+    invalid = None
+    incomplete = False
+    status = "timeout"
+    started = time.time_ns()
+    t0 = time.monotonic_ns()
+
+    def mark(event, **kwargs):
+        stamp = time.monotonic_ns() - t0
+        events.append(dict(event=event, ns=stamp, **kwargs))
+        return stamp
+
+    def save_step(text, response, tool):
+        key = db.save(
+            dict(
+                schema="trial-step/1",
+                previous=journal,
+                source=editor.source,
+                action=text,
+                reply=response,
+                tool=tool,
+                events=events[-8:],
+                usage=agent.requests[-1:],
+                submissions=submissions,
+            )
+        )
+        if live:
+            # The last interrupted action has no corresponding user reply.
+            index = (len(messages) - 1) // 2
+            db.pin("receipt", fingerprint([authority, "step", index]), key)
+        return key
+
+    events.append(dict(event="start", ns=0))
+    agent.mark = mark
+    try:
+        agent.open(instructions)
+        deadline = mark("opened") + ceiling
+        begin = deadline - ceiling
+        while True:
+            remaining = deadline - mark("preflight")
+            if remaining <= 0:
+                break
+            try:
+                text = agent.next(messages, None, remaining / 1e9)
+            except TimeoutError:
+                if live and time.monotonic_ns() - t0 < deadline:
+                    raise ProviderError("premature request timeout")
+                mark("timeout")
+                incomplete = True
+                break
+            if live and len(agent.requests) != sum(
+                e["event"] == "request_sent" for e in events
+            ):
+                raise ProviderError("missing usage")
+            mark("action", digest=identity(text.encode()))
+            messages.append(dict(role="assistant", content=text))
+            kind, item = decode(text)
+            if mark("controller", parse=kind) >= deadline:
+                break
+            done = False
+            tool = None
+            if item is None:
+                mark("recovery")
+                response = f"Invalid action ({kind}). Return one JSON object."
+            elif item["action"] in ("submit", "finish"):
+                answer = db.put(item["answer"].encode())
+                stamp = mark("submission", source=editor.source)
+                if stamp >= deadline:
+                    break
+                submissions.append(
+                    dict(source=editor.source, answer=answer, ns=stamp - begin)
+                )
+                done = item["action"] == "finish" or len(submissions) == 3
+                response = "Saved without grading feedback."
+            else:
+                op = item["action"]
+                stage = stage_for(op)
+                left = deadline - mark(stage, op=op, source=editor.source)
+                if left <= 0:
+                    break
+                response = editor.call(item, left / 1e9, len(messages))
+                tool = editor.tools[-1]
+                mark("saved", source=editor.source)
+            messages.append(dict(role="user", content=response))
+            journal = save_step(text, response, tool)
+            if done:
+                status = "submitted"
+                break
+    except (Exception, KeyboardInterrupt) as exc:
+        invalid = type(exc).__name__
+        mark("interrupted", reason=invalid)
+        if editor.tools and editor.tools[-1].get("interrupted"):
+            journal = save_step(messages[-1]["content"], None, editor.tools[-1])
+        if isinstance(exc, ProviderError):
+            # Only known controller messages are safe to retain. Provider errors can contain arbitrary data.
+            codes = {
+                "require the registered ChatGPT subscription",
+                "cannot confirm included-only capacity",
+                "subscription reserve reached",
+                "configuration unavailable",
+                "unverified isolation or configuration",
+                "unregistered activity",
+                "model or context changed",
+                "cross-thread event",
+                "cross-turn event",
+                "ambiguous message",
+                "unexpected text event",
+                "unexpected turn event",
+                "incomplete turn",
+                "premature request timeout",
+                "missing turn usage",
+                "app-server stopped",
+                "unregistered tool or permission request",
+                "invalid turn id",
+                "invalid subscription telemetry",
+                "missing usage",
+                "nonmonotone usage",
+            }
+            agent.meta["failure"] = (
+                str(exc) if str(exc) in codes else "provider incident"
+            )
+        incomplete = True
+    finally:
+        mark("stop")
+        try:
+            agent.close()
+        except Exception as exc:
+            invalid = invalid or type(exc).__name__
+            incomplete = True
+        mark("closed")
+    try:
+        metering = accounting(
+            agent.requests, incomplete, agent.meta.get("outside_tariff", False)
+        )
+    except ValueError:
+        invalid = "InvalidUsage"
+        incomplete = True
+        metering = None
+    receipt = dict(
+        schema="trial-session/1",
+        authority=authority,
+        synthetic=not live,
+        started_utc_ns=started,
+        configuration=fingerprint(config),
+        source=editor.source,
+        status="invalid" if invalid else status,
+        invalid=invalid,
+        incomplete=incomplete,
+        events=events,
+        transcript=messages,
+        partial_response="".join(getattr(agent, "partial", [])),
+        journal=journal,
+        usage=agent.requests,
+        raw_usage=agent.log,
+        accounting=metering,
+        metadata=agent.meta,
+        submissions=submissions,
+        tools=editor.tools,
+        processes=editor.processes,
+        **observations(events, editor.tools, messages, submissions, ceiling),
+    )
+    return receipt
+
+
+def _grade(db, receipt, evaluate):
+    key = db.save(receipt)
+    authority = receipt["authority"]
+    if authority:
+        db.pin("receipt", fingerprint([authority, "raw"]), key)
+    judgments = []
+    start = time.monotonic_ns()
+    failure = None
+    try:
+        if evaluate is not None:
+            for candidate in receipt["submissions"]:
+                args = (db, candidate.copy())
+                verdict = evaluate(*args, authority) if authority else evaluate(*args)
+                validate_verdict(db, authority, candidate, verdict)
+                judgments.append(verdict)
+    except Exception as exc:
+        failure = type(exc).__name__
+    valid = not receipt["invalid"] and not failure
+    correct = [
+        s["ns"] for s, v in zip(receipt["submissions"], judgments) if v["accepted"]
+    ]
+    accepted = bool(valid and judgments and judgments[-1]["accepted"])
+    result = dict(
+        schema="trial-result/1",
+        receipt=key,
+        valid=valid,
+        accepted=accepted,
+        judgments=judgments,
+        review_ns=time.monotonic_ns() - start,
+        graded=evaluate is not None and not failure,
+        evaluation_error=failure,
+        first_correct_ns=min(correct, default=None) if valid else None,
+        lost=bool(valid and correct and not accepted),
+        corrections=max(0, len(receipt["submissions"]) - 1),
+    )
+    digest = db.save(result)
+    if authority:
+        db.pin("receipt", authority, digest)
+    return result
+
+
+def rehearse(db, config, actions, evaluate=None):
+    return _grade(db, _session(db, config=config, actions=actions), evaluate)
+
+
+def dispatch(db, authority, evaluate=None):
+    """Pass only an explicitly approved, independently retained release digest."""
+    require(authority, "approved release digest required")
+    record = db.load(authority, "trial-release/1")
+    if record["slot"] is not None:
+        from campaigns.study import eligible
+
+        eligible(db, authority)
+    return _grade(db, _session(db, authority=authority, evaluate=evaluate), evaluate)

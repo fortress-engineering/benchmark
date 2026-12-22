@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Fortress Engineering · Private study</title>
+<style>
+* { box-sizing:border-box }
+[hidden] { display:none !important }
+:root { --ink:#142e35; --muted:#486168; --teal:#006e65; --line:#cedbd8; --paper:#f4f6f3 }
+body { margin:0; background:var(--paper); color:var(--ink); font:1rem/1.5 system-ui,sans-serif; overflow-wrap:anywhere }
+main, header > div { max-width:76rem; margin:auto; padding:1.4rem clamp(1rem,4vw,3rem) }
+header { background:var(--ink); color:white; border-top:.38rem solid #50c9ad }
+.flex { display:flex; justify-content:space-between; align-items:center; gap:1rem; flex-wrap:wrap }
+small, .kicker { font-size:.76rem; font-weight:700; letter-spacing:.1em; text-transform:uppercase }
+.kicker { color:#8ce2d0 }
+h1 { font:normal clamp(2rem,4vw,3.3rem)/1.14 Georgia,serif; margin:1rem 0 .65rem }
+h2 { margin:0; font-size:1.28rem }
+p { margin:.45rem 0 }
+header p { max-width:72ch; color:#e1edeb }
+button,select { font:inherit; padding:.45rem .8rem; border:1px solid #93a9a4; background:white; color:var(--ink); border-radius:.35rem; min-height:2.75rem; cursor:pointer }
+button { font-weight:600 }
+button:enabled:hover, summary:hover { color:var(--teal); text-decoration:underline }
+button:disabled { color:#607579; background:#e7eeec; cursor:default }
+:focus-visible { outline:3px solid #cf7821; outline-offset:3px }
+details { margin:.6rem 0 }
+summary { cursor:pointer; font-weight:600; padding:.45rem 0 }
+code { font-size:.88rem; user-select:all }
+.panel { border-radius:.65rem; background:white; border:1px solid var(--line); padding:1.1rem; margin:1rem 0 }
+#filters { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(12rem,100%),1fr)); gap:.8rem; align-items:end }
+label { font-size:.9rem; font-weight:600; color:var(--muted); min-width:0 }
+select { display:block; width:100%; font-weight:400; margin-top:.32rem; padding:.4rem }
+#filters button { background:var(--paper) }
+.subtle { font-size:.9rem; color:var(--muted) }
+#count { color:var(--teal); font-weight:600 }
+#chart { font-variant-numeric:tabular-nums }
+.row { margin:0; border-top:1px solid var(--line) }
+.row summary { display:grid; align-items:center; grid-template-columns:1fr 1.25fr 1fr; gap:1.4rem; padding:.85rem .2rem; font-weight:400; list-style:none }
+.row summary::-webkit-details-marker { display:none }
+.row summary strong::before { content:"+ "; color:var(--teal) }
+.row[open] summary strong::before { content:"− " }
+.row[open] { background:#f2faf7 }
+.row p { padding:0 .8rem .6rem }
+.track { position:relative; margin:.8rem .42rem; display:block; height:2px; background:#c2cfce }
+.track i { position:absolute; top:50%; transform:translateY(-50%) }
+.zero { border-left:1px solid #718f8b; height:16px }
+.band { height:6px; min-width:2px; background:#43958b; border-radius:3px }
+.bounds { border-top:3px dashed #915123; min-width:2px }
+.point { width:12px; height:12px; background:var(--ink); border-radius:50%; margin-left:-6px }
+.reading { text-align:right }
+.absent { color:#8d4314 }
+.row span { min-width:0 }
+.row .subtle { display:block }
+#pager { margin-top:.6rem }
+@media (max-width:46rem) {
+  .row summary { grid-template-columns:1fr; gap:.25rem }
+  .reading { text-align:left }
+  .track { grid-row:3 }
+}
+</style>
+</head>
+<body>
+<header><div>
+  <div class="flex"><span class="kicker">Fortress Engineering / Private research</span>
+  <button id="download" disabled>Download full JSON</button></div>
+  <h1 id="study">Study report</h1>
+  <small id="context"></small>
+  <p id="scope"></p>
+</div></header>
+<main>
+  <noscript>Enable JavaScript for the interactive view or open findings.json beside this file.</noscript>
+  <details><summary>Study provenance</summary>
+    <p>Protocol SHA-256<br><code id="protocol"></code></p>
+    <p>Source revision<br><code id="revision"></code></p>
+    <p>Check evidence references against independently authenticated receipts. Keep this export private.</p>
+  </details>
+  <section id="filters" class="panel" aria-label="Filter observations">
+    <button id="reset">Reset filters</button>
+  </section>
+  <section class="panel" aria-labelledby="heading">
+    <div class="flex"><h2 id="heading">Observations</h2><span id="count" role="status"></span></div>
+    <p class="subtle" id="axis"></p>
+    <p class="subtle">Dots show observations. Solid lines show intervals and dashed lines show bounds.
+      Expand a row to inspect its evidence. Filters preserve the supplied order and values.</p>
+    <div id="chart"></div>
+    <nav id="pager" class="flex" aria-label="Results pages">
+      <button id="back">Previous</button><span id="page"></span><button id="next">Next</button>
+    </nav>
+  </section>
+</main>
+<script id="dataset" type="application/json">@@REPORT@@</script>
+<script>
+"use strict";
+const byId = id => document.getElementById(id);
+const data = JSON.parse(byId("dataset").textContent);
+const rows = data.rows;
+const fields = ["metric", "stage", "scale", "arm", "task", "status"];
+const filters = {};
+const pageSize = 30;
+let offset = 0;
+
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+function makeFilter(field) {
+  const label = element("label", field[0].toUpperCase() + field.slice(1));
+  const select = document.createElement("select");
+  if (field !== "metric") select.add(new Option("All", ""));
+  for (const value of new Set(rows.map(row => row[field]))) select.add(new Option(value, value));
+  select.onchange = resetPage;
+  label.append(select);
+  byId("filters").insertBefore(label, byId("reset"));
+  filters[field] = select;
+}
+
+function scaleFor(metricRows) {
+  let low = 0, high = 0;
+  for (const row of metricRows) {
+    low = Math.min(low, row.value ?? 0, row.uncertainty.low ?? 0);
+    high = Math.max(high, row.value ?? 0, row.uncertainty.high ?? 0);
+  }
+  const position = value => high === low ? 50 : 100 * ((value - low) / (high - low));
+  return {low, high, position};
+}
+
+function plot(row, position) {
+  const track = element("span", undefined, "track");
+  track.setAttribute("aria-hidden", "true");
+  function mark(kind, start, end) {
+    const item = element("i", undefined, kind);
+    item.style.left = position(start) + "%";
+    if (end !== undefined) item.style.width = (position(end) - position(start)) + "%";
+    track.append(item);
+  }
+  mark("zero", 0);
+  const u = row.uncertainty;
+  if (u.low !== undefined) mark(u.method === "bounds" ? "bounds" : "band", u.low, u.high);
+  if (row.value !== null) mark("point", row.value);
+  return track;
+}
+
+function observation(row, position) {
+  const card = element("details", undefined, "row");
+  const summary = element("summary");
+  const where = element("span");
+  where.append(element("strong", row.arm + " · " + row.scale),
+    element("span", "Stage " + row.stage + " / " + row.task, "subtle"));
+  const reading = element("span", undefined, "reading");
+  const u = row.uncertainty;
+  const uncertainty = u.label ? u.method + " [" + u.low + ", " + u.high + "] · " + u.label
+    : "Uncertainty " + u.method.replaceAll("-", " ");
+  reading.append(row.value === null ? element("b", row.status, "absent") : element("b", row.value + " " + row.unit),
+    element("span", uncertainty, "subtle"));
+  summary.append(where, plot(row, position), reading);
+  card.append(summary, element("p", "Evidence · SHA-256", "subtle"));
+  for (const ref of row.evidence) {
+    const line = element("p");
+    line.append(element("code", ref));
+    card.append(line);
+  }
+  return card;
+}
+
+function render() {
+  const metric = filters.metric.value;
+  const series = rows.filter(row => row.metric === metric);
+  const shown = series.filter(row => fields.every(key => !filters[key].value || row[key] === filters[key].value));
+  const observed = shown.filter(row => row.status === "observed").length;
+  const {low, high, position} = scaleFor(series);
+  const unit = series[0].unit;
+  byId("heading").textContent = metric + " · " + unit;
+  byId("count").textContent = observed + " observed · " + (shown.length - observed) + " unavailable or excluded · " +
+    shown.length + " of " + series.length + " rows";
+  byId("axis").textContent = high === low ? "Zero is centered. No nonzero endpoints for this metric."
+    : "Fixed axis from " + low + " to " + high + " " + unit + ". The vertical tick marks zero.";
+  const stop = Math.min(offset + pageSize, shown.length);
+  const chart = byId("chart");
+  chart.replaceChildren();
+  if (!shown.length) chart.append(element("p", "No matching rows. Try resetting the filters."));
+  for (const row of shown.slice(offset, stop)) chart.append(observation(row, position));
+  byId("pager").hidden = shown.length <= pageSize;
+  byId("back").disabled = offset === 0;
+  byId("next").disabled = stop === shown.length;
+  byId("page").textContent = (offset + 1) + "–" + stop + " of " + shown.length;
+}
+
+function resetPage() {
+  offset = 0;
+  render();
+}
+for (const key of ["study", "protocol", "revision"]) byId(key).textContent = data[key];
+document.title = data.study + " · Private research";
+byId("context").textContent = data.family + " / " + data.kind;
+byId("scope").textContent = data.kind === "inventory"
+  ? "Offline inventory only. Structural observations cannot establish participant performance or design superiority."
+  : "Descriptive observations only. Keep feasibility, matched tasks, repeated attempts and dependent chains separate. Missing values remain unknown.";
+fields.forEach(makeFilter);
+byId("reset").onclick = () => {
+  for (const field of fields) filters[field].selectedIndex = 0;
+  resetPage();
+};
+byId("back").onclick = () => { offset -= pageSize; render(); };
+byId("next").onclick = () => { offset += pageSize; render(); };
+byId("download").onclick = () => {
+  const link = element("a");
+  link.download = "findings.json";
+  link.href = URL.createObjectURL(new Blob([byId("dataset").textContent], {type:"application/json"}));
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+};
+byId("download").disabled = false;
+render();
+</script>
+</body>
+</html>

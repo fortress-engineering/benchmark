@@ -13,25 +13,43 @@ These are research interpretations. Hexagonal and Clean overlap. Preserve the di
 
 [Google code review](https://google.github.io/eng-practices/review/reviewer/standard.html) informs common review practice. [Netflix Conductor](https://github.com/Netflix/conductor) introduces orchestration and distributed topology as extra variables. Public examples cannot represent any company's internal process. [eShop](https://github.com/dotnet/eshop) and [Online Boutique](https://github.com/GoogleCloudPlatform/microservices-demo) provide commercial precedents but inherit service boundaries, ecosystem choices and publicly exposed source. Prefer independently authored implementations of the same order service for comparable exposure and control. Limit generalization to one business domain until replicated elsewhere.
 
-## Qualification evidence
+## Applying the profiles beyond retail
 
-Public core checks use a Python ledger deriving balances from order status and receipts. Its decimal pricing is independent of Go integer arithmetic. Six lifecycle paths crossed with four actions and two decline flags produce 48 sessions. Five prices, eight quantities and four stock levels produce 160. Two explicit edge sequences and ten seeded mixed sessions complete 220. The same input is tested in fresh processes against all four profiles. A hand-calculated refund trace anchors the model. An intentionally broken refund must fail. These are synthetic instrument tests only. They do not establish complete service parity, treatment fidelity, developer effectiveness or comparative results.
+The order desk supplies the named probes in the table. Within a network
+service, check the same dependency direction against its actual responsibilities.
+A Go driving port can be a concrete exported set of application methods.
+A driven port must admit a real alternative, including persistence and retry.
+Test changes to provider behavior, not just nominal interface conformance.
+A typed return owned by a Clean use case can serve as an output boundary
+when a separate outer presenter converts it to the transport. Test that a
+different presenter can consume the result without moving business rules.
+An adapter deciding eligibility is a defect.
 
-## Fulfillment extension qualification
+Record overlap and exceptions. In particular, distinguish a shared pure record
+with serialization tags from an inward dependency on an application command,
+transport implementation or gateway. Shared shapes still create coupling.
+Count them and preserve the review judgment. Do not infer a layer boundary
+from a directory name. Classify profiles before looking at performance data.
 
-The additional public fixture in evaluation/fulfillment.py covers 68 sessions with 872 commands spanning stock amendments, price changes, time boundaries, deterministic batch expiry, dispatch holds and notification retries. The trading day adds 269 commands for 12 customer accounts, eight SKUs and 48 orders. Together with the 220 core sessions this is 289 sessions and 3,436 response comparisons per project. These counts describe test inputs, never research outcomes. Use the full canonical command sequence as the fixture identity. Never draw different data for different profiles.
+## File and responsibility review
 
-Each standalone project contains four matched Go behavior tests using its own application entry boundary. The external harness requires those tests to pass by name and checks the reference package graph against the intended direction. These are baseline-only checks. They do not restrict legitimate solution layout or act as hidden behavioral ground truth. The operator still needs to assess qualitative fidelity, including whether changed responsibilities are expressed naturally within each approach.
+Review each exported treatment, including its ancestors and shared host. Record
+the exact path and byte identity, supported operation, responsible concept,
+reachable entry point or conditional requirement, dependency direction and
+candidate simplification for every production file. Trace at least one change
+from a business requirement through the public observation in each service.
+A file count, successful compile or package name cannot establish fidelity.
 
-The reference workload models one serial order desk with concurrent HTTP submission serialized by a shared durable transport. It supports complex interactions among inventory, sales, timing, payments and notification delivery, while bounding compilation and evidence costs. It does not model independent distributed services, real payment gateways or human teams. The trading fixture emphasizes interacting decisions over load volume because every request emits full state and replay stores exact replies. Use purpose-designed larger workloads for throughput, scale or distributed coordination research.
+Independently review each profile twice. First inspect the ownership of decisions
+without using performance results. Then challenge apparent differences against
+viable simpler alternatives within that profile. Keep disagreements, corrected
+files and rechecks. A reviewer cannot certify their own implementation. A shared
+host or transport driver belongs to the environment inventory. Check that it
+does not implement policy on behalf of one profile. Record exceptions such as
+OS-specific locking separately from application code.
 
-## Edition 1 fidelity review
-
-This is a project-side source review with independent test oracles. No external endorsement or third-party sign-off is implied. The four designs meet the selected structural probes. [Boundary checks](../verification/test_profiles.py) enforce import direction. [Disposable probes](../verification/test_fidelity.py) exercise the following distinctions outside the treatment trees.
-
-* Conventional Go routes operations through shop.Store.Apply. Store.transition handles cancellation, stock restoration and compensation directly. The probe rejects double restoration. The shared store requires serial access.
-* Hexagonal core.New receives a Store and returns Commands. The probe replaces memory with an independent implementation of the account interaction. Core imports neither stream nor memory. The borrowed view still requires discipline.
-* Clean separates entity.Sale from usecase.Interactor, Gateway and Output. The probe checks capture and release directly on the entity, then exercises the test presenter in place of JSON. Book projection and gateway coordination remain application responsibilities.
-* Domain-driven sales.Order.Apply emits compensation and release information. warehouse.Item owns stock and guards capacity. The probe interacts with both aggregates and checks duplicate cancellation. Commerce coordinates them within one process. This tests tactical modeling only.
-
-A live stock balance and a balance projected from orders can incur different costs despite identical observable outputs. Shared transport and persistence are qualified separately and excluded from agent workspaces. Scope claims to that bounded core. Record changed treatment fidelity and any reviewer conflicts with each release.
+Do not impose extra indirection to make treatments look different. A candidate
+is ineligible if its defining responsibilities are absent, if a purported port
+cannot be replaced, if an inner rule depends on a presentation or transport
+package contrary to its profile, or if effective policy is reduced to duplicated
+wrappers around a common implementation.

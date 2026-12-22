@@ -1,0 +1,54 @@
+{
+  "moderate": {
+    "internal/entity/exchange.go": [
+      "79eefbada71295ba059f191ef6cf18698f09c1c3b4065a7202ec729d480974f3",
+      "2a146c90289d1e41a2b30bb96b19a880fef5e6659061cfbf7524b184d1d17ac1"
+    ],
+    "internal/entity/picking.go": [
+      "bcb21730a1c9bf42199f5677bba6acc89d61b025d1364296105ce4e357b3677c",
+      "ec674b1f4f86a6b3ce32da608093ac48ed3d43c716ba4b75c5b742849b5e720c"
+    ],
+    "internal/trade/warranty.go": [
+      "0132f3066507a1cca98e1d4ced05743652a95472e0fb54291241bc73a40b4b3f",
+      "269150c7c73e3341bc8c66e2de8a676435c659ec5951cf91a5c943c512bae12f"
+    ],
+    "internal/usecase/exchange.go": [
+      "3ae4ccfb55b73f5326f0973d2bb642174ec8bed6150c4bc22798fc7f6ca603e8",
+      "900ba47d842dac13da7b69daa8b2f39f7c70181ba98216d0c75f010a9fccfec0"
+    ],
+    "internal/usecase/logistics.go": [
+      "c7e4fb21a6695fc6f8dbbbca66fe6d2e1710a06e7e5efc7e4e580e91c035f7c6",
+      "4881b2119021f7c0dee984b10226069d32b915b040a0155027d047fcbcfa81ae"
+    ],
+    "internal/usecase/messages.go": [
+      "438408192bb4dcb5c56026e579e66176513c9e0e87f6c2fdc110397579bc8e9a",
+      "117128be8c2127bb0cebfac65c72bfb2c562acdeff147d54959f07e1e551441a"
+    ],
+    "internal/usecase/orders.go": [
+      "d5bbcd24d11ffb22df03c72f642bc60af401c2d25a934be7519c4e5d6cfbe06e",
+      "a57551c2e259128ad7f46e9bd433a2608725af0823d592482a7746866b73a581"
+    ]
+  },
+  "small": {
+    "internal/entity/exchange.go": [
+      "79eefbada71295ba059f191ef6cf18698f09c1c3b4065a7202ec729d480974f3",
+      "2a146c90289d1e41a2b30bb96b19a880fef5e6659061cfbf7524b184d1d17ac1"
+    ],
+    "internal/trade/warranty.go": [
+      "0132f3066507a1cca98e1d4ced05743652a95472e0fb54291241bc73a40b4b3f",
+      "269150c7c73e3341bc8c66e2de8a676435c659ec5951cf91a5c943c512bae12f"
+    ],
+    "internal/usecase/exchange.go": [
+      "3ae4ccfb55b73f5326f0973d2bb642174ec8bed6150c4bc22798fc7f6ca603e8",
+      "900ba47d842dac13da7b69daa8b2f39f7c70181ba98216d0c75f010a9fccfec0"
+    ],
+    "internal/usecase/messages.go": [
+      "8f286332e8db7f40fc561253bbc488bd052a28daa6fedd8a433cf166e3e60a37",
+      "476478dfed06260a4efba94be1ed2700998bfb70727059a604c726a4260391a7"
+    ],
+    "internal/usecase/orders.go": [
+      "8b6e775fb0c73d79139c90c1afc82cb49591d5710a559764c1bf67b8212a5784",
+      "be7079c41c8de52e0c93c87b774b4f717cc1e4dec7ff68001a3c62bd91933fd6"
+    ]
+  }
+}

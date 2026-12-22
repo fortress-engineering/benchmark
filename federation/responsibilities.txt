@@ -1,0 +1,224 @@
+charter
+organization company branch firm unit
+control freeze thaw halt resume appoint cap
+clock advance
+mandate grant revoke permit
+delegation sponsor terms
+migration upgrade generation
+authorization sign receipt
+accountability audit usage
+
+treasury
+accounts pocket suspend reopen
+liquidity deposit position balance
+facilities corridor amend stop start route
+time advance
+quotation draft wire
+allocation reserve cancel
+authorization approve submit
+clearing transmit locate
+settlement settle accept
+appeals dispute uphold
+remedy recall compensate
+audit reconcile
+
+recognition
+books book owner lock unlock
+source acquire origin cancel
+obligations split remove line
+allocation submit return
+control authorize
+delivery deliver advance
+period cut abandon period
+recognition calculate movement
+closing seal position roll
+migration migrate calendar revision
+credit propose reject offer
+adjustment apply
+
+consolidation
+ownership group member stake affiliation
+perimeter exclude reinstate perimeter
+pack open void pack
+translation rate
+import gather imports
+classification classify pair
+elimination match
+dispute contest resolve
+statement submit report
+attestation certify
+disclosure release archive variance
+
+customs
+registry importer suspend license identity
+time advance
+valuation tariff quote
+restrictions ban lift
+guarantee bond coverage
+entry manifest withdraw declaration
+classification goods remove item
+filing file
+examination inspect
+appeal appeal decide concede
+remittance remit payment
+approval authorize
+planning permit retract
+delivery consign unload delivery
+compliance finish summary
+
+transit
+intake register void
+provenance validate admit batch
+clearance license revoke authority
+time advance
+carrier carrier ground restore
+reservation book cancel
+planning assign unassign
+authorization approve
+loading reserve
+release recall release
+dispatch depart dispatch shipment
+acceptance receive arrivals
+loss survey recover settle loss
+
+roster
+staff office person worker revise
+capacity limit load
+employment suspend restore
+schedule advance holiday
+credentials skill invalidate credential
+leave request decide withdraw absence
+planning shift offer retract cancel duty
+authorization publish
+clock enter exit miss time
+correction amend
+attestation approve record week
+
+payroll
+withholding enroll change profile
+eligibility block unblock
+period run void summary
+collection import drop source
+verification verify
+calculation calculate reopen slip
+signoff submit authorize
+reservation release cancel
+settlement confirm payment
+closing close liability
+
+factor
+dates advance
+limit line revise facility
+credit freeze thaw
+concentration cap adjust debtor
+origination application decline withdraw loan
+approval approve
+funding fund
+collections collect recovery
+recourse recourse
+risk exposure age portfolio
+dispute contest uphold
+resolution writeoff release
+
+control
+intake import statement
+allocation evidence proof
+investigation open case
+escalation advance escalate queue
+review reject resolve
+remediation action ticket
+verification approve
+closing propose abandon register period
+attestation seal history
+
+filing
+perimeter enroll suspend restore sender
+protocol modernize
+custody open amend void filing
+valuation include remove item totals
+encoding submit payload
+signing sign
+delivery send
+resolution poll
+lineage effective delta chain
+
+disclosure
+time advance
+vault collection lock unlock inventory
+custody capture fetch document
+hold hold release restriction
+retention extend
+consent request reject review access
+approval sign revoke expire
+dissemination view read audit
+disposal nominate rescue erase
+
+project
+clock advance
+authority charter project
+planning task
+precedence precede detach
+schedule plan freeze baseline
+delivery release start
+progress update check activity
+costing post cost
+performance report
+variation change decide variation
+closeout close certificate archive
+
+assets
+acquisition acquire register
+allocation component remove
+commission activate
+position part schedule
+expense charge undo detail
+period close statement current
+impairment assess decide assessment
+retirement dispose sale
+
+outage
+clock advance
+locations commission suspend reopen facility
+dependencies depend isolate critical
+exposure impact ledger
+alert report event
+routing triage overdue
+credentials dispatch recall
+repair begin restore
+acceptance verify finding
+
+cover
+time advance
+underwriting quote policy
+binding bind lapse
+loss notify loss
+liability exposure adjust history
+consent respond withdraw claim
+arbitration arbitrate
+approval authorize clear
+payment apply payments
+account close statement
+
+metering
+registry install instrument
+connectivity isolate reconnect
+migration upgrade
+telemetry packet reading
+amendment adjust trace
+plausibility validate
+window window gaps cancel
+estimation estimate
+quality propose period
+settlement seal consumption series
+
+grid
+procurement invite round void
+offers bid withdraw book
+allocation clear award
+commitment confirm
+consumption allocate remove line
+imbalance reconcile balance
+attestation countersign
+payables invoice approve reject payable
+remittance settle evidence
+reporting close report

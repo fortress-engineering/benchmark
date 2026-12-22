@@ -1,0 +1,80 @@
+{
+  "moderate": {
+    "commands": 18076,
+    "interventions": "b713a0d5d3cbad72894da54a4c9b968c44d538a92d68634b6990c3728bfc6ba7",
+    "oracle": "525f83e4c3dd41e211794bde7c8598a2444c19fb96f79eb85329ae7e91cc9452",
+    "original": {
+      "clean": {
+        "production_files": 53,
+        "readme": "49a33cda9ff9129624c11eb8ed95b4bf7ab2d648b523339d71da8f5f71012714",
+        "source": "91a7f453c22fd2201a6eea412aa186dff9d86afcede1ae7cfae0276e1fedc2e0"
+      },
+      "conventional_go": {
+        "production_files": 42,
+        "readme": "718c95e7b9e7c7973376b856aba8b511fe8e6e35565280d5d637ba5b9c9585da",
+        "source": "e92c30ca16f63042b9dd39e9d8f3ccb7c2e05352592e4d29ad349d1d133fc513"
+      },
+      "domain_driven": {
+        "production_files": 59,
+        "readme": "0b15404c835aab5aca0b68d2ea04b2d41cb0d39d9dc87b2b055fd3dea6dcf2f1",
+        "source": "a4a17bfde7d4a5eb95f96ac9ee763c7e1f77220b54a56723ceb24f12600c0416"
+      },
+      "hexagonal": {
+        "production_files": 45,
+        "readme": "ec9105751c01a3575142a1f6229724ecc0d2706376a6a0d7461f34480d577b89",
+        "source": "9a35d545bb1e223d57c33671b3b5403ffbecd41bcb6f6d3e785c189eea8c1360"
+      }
+    },
+    "sessions": 1682,
+    "tests": [
+      "TestClaimRelease",
+      "TestCollection",
+      "TestDeadlineAndReprice",
+      "TestEntitlement",
+      "TestHoldAndDelivery",
+      "TestIndependentApproval",
+      "TestOrderIsolation",
+      "TestPurchaseMatching",
+      "TestRecoveryOnce",
+      "TestRefundOnce",
+      "TestRevokeParent",
+      "TestShortPick",
+      "TestSplitShipment"
+    ]
+  },
+  "small": {
+    "commands": 3723,
+    "interventions": "3bcbaa7101ffaff13b7019507b7e9ca46986be9a95c914d6781a94fd35cd329d",
+    "oracle": "f33bfa0a4360f4603c0adcbd24a7a0298648648301c06e1466d12f4079d87821",
+    "original": {
+      "clean": {
+        "production_files": 10,
+        "readme": "8b996af6ecff927d5f06d1e4118dd59be20c2c9ec6871b75e3f3b431eb5ac69a",
+        "source": "ce40fc45d0a1acb0b37607c76f853ad1e6a7c9dd4c2978be159a3221dac884a9"
+      },
+      "conventional_go": {
+        "production_files": 6,
+        "readme": "19a10c0d54569821a9a2a2aced7dd38abf139deee0b3263064956bb38c0b0a44",
+        "source": "297830ed7e70aab34b17499618cabd09c479382ab909bd7a4d1ca1277887626d"
+      },
+      "domain_driven": {
+        "production_files": 10,
+        "readme": "836652ba7e76c04234482e2aaa7f59a4c623a72b6e71c92cc4408b284e32595f",
+        "source": "91fab0d5fb110003143fd8436d1b83ff3da9a6f7ece2d247c29f2e4bc7ffb741"
+      },
+      "hexagonal": {
+        "production_files": 10,
+        "readme": "e83ced549f4b5a9bc13e58a9fbd5482210a2794a8687eb38b8550eebe164ede6",
+        "source": "6525ac88dfe515f3f1e42b541ba48d8e339472ade618c49a0ac5d60988c3ba43"
+      }
+    },
+    "sessions": 301,
+    "tests": [
+      "TestDeadlineAndReprice",
+      "TestEntitlement",
+      "TestHoldAndDelivery",
+      "TestOrderIsolation",
+      "TestRefundOnce"
+    ]
+  }
+}
