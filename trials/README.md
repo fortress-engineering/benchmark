@@ -26,7 +26,7 @@ assignment. A rehearsal has no admission path. Script exhaustion simulates an
 outstanding request at timeout. Native commands still use the pinned offline
 Docker worker. Run `python -B -m unittest trials.test_trials` for scripted tests.
 
-## Prospective amendment Â· observable-service/1
+## Prospective amendment Ã‚Â· observable-service/1
 
 This rule applies to newly registered studies only. Preserve the previous
 protocol, release denials and archived conditions with their original
@@ -293,3 +293,23 @@ mandate on both volumes. Check eligibility immediately before each claim.
 Each release is single-use. Require independent outcome review before
 dependent work. A hold consumes the claimed identity. Remediation requires
 fresh evidence, registration and review. Never reinterpret previous consent.
+
+### Repeated commentary
+
+The matched-echo/2 live guide asks for the same single JSON object in
+the final answer only. No prompt, tool, assignment or rubric content is
+added to distinguish participants. Keep the synthetic guide unchanged
+and replay older live sessions with their recorded guide.
+
+The controller permits one through seven explicit, fully streamed
+commentary items preceding a single matching final answer. The limit
+reserves one terminal position in an eight-item sequence. Total completed
+commentary carried across handoffs may occupy at most 16 MiB of UTF-8,
+matching the output budget. The limit applies to retained prefixes.
+Keep the current partial response independently on interruption. Exceeding
+either limit blocks the new identity before further delivery. Every item
+must use a fresh identity, complete its own matching stream and decode
+to the same valid action as the final answer. Rejection, metering, quota
+and deadline rules otherwise follow version 1. Preserve the complete chain
+under the original first-visible event. Include the added guide and
+instrument version in the condition comparison and requalify before use.

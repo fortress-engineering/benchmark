@@ -1354,7 +1354,34 @@ class Releases(unittest.TestCase):
                         )
                         if phases in ("changed", "omitted", "reverse"):
                             return
-                        if phases == "missing_terminal":
+                        if phases in (
+                            "chain",
+                            "overflow",
+                            "chain_conflict",
+                            "chain_missing",
+                        ):
+                            for n in range(7 if phases == "overflow" else 6):
+                                packet = dict(commentary, id=commentary["id"] + str(n))
+                                fragment = (
+                                    note
+                                    if phases != "chain_conflict"
+                                    else '{"action":"test"}'
+                                )
+                                event("item/started", item=packet)
+                                if n == 6:
+                                    put(id="unrejected-overflow")
+                                    return
+                                event(
+                                    "item/agentMessage/delta",
+                                    itemId=packet["id"],
+                                    delta=fragment,
+                                )
+                                event(
+                                    "item/completed", item=dict(packet, text=fragment)
+                                )
+                                if phases == "chain_conflict":
+                                    return
+                        if phases in ("missing_terminal", "chain_missing"):
                             event(
                                 "turn/completed", turn=dict(id=turn, status="completed")
                             )
@@ -1431,6 +1458,22 @@ class Releases(unittest.TestCase):
             outcome = dispatch(db, reading)
         self.assertEqual(outcome, verify(db, fingerprint(outcome)))
         raw = db.load(outcome["receipt"], "trial-session/1")
+        if phases == "overflow":
+            self.assertFalse(outcome["valid"])
+            self.assertEqual(
+                raw["metadata"]["message_incident"]["reason"], "different_id"
+            )
+            self.assertFalse(raw["tools"] or raw["usage"])
+            return
+        if phases == "chain_conflict":
+            phases = "different_actions"
+        if phases == "chain_missing":
+            self.assertFalse(outcome["valid"])
+            self.assertEqual(
+                raw["metadata"]["phase_error"]["reason"], "missing_terminal"
+            )
+            self.assertFalse(raw["tools"] or raw["usage"])
+            return
         if phases in ("extra_item", "empty_delta"):
             self.assertFalse(outcome["valid"])
             self.assertFalse(raw["tools"] or raw["usage"])
@@ -1518,6 +1561,24 @@ class Releases(unittest.TestCase):
             from .verify import _turns
             from copy import deepcopy
 
+            if phases == "chain":
+                first = raw["metadata"]["commentary"]["turn-1"]
+                self.assertEqual(len(first["additional"]), 6)
+                historical = deepcopy(registration)
+                historical["conditions"]["terminal_action"] = "matched-echo/1"
+                with self.assertRaises(ValueError):
+                    _turns(raw, historical, 30 * 60 * 10**9)
+                for field, value in (
+                    ("text", "tamper"),
+                    ("item", first["item"]),
+                    ("frames", []),
+                ):
+                    changed = deepcopy(raw)
+                    changed["metadata"]["commentary"]["turn-1"]["additional"][-1][
+                        field
+                    ] = value
+                    with self.assertRaises(ValueError):
+                        _turns(changed, registration, 30 * 60 * 10**9)
             self.assertEqual(len(raw["metadata"]["commentary"]), 2)
             self.assertEqual(len(raw["usage"]), 2)
             self.assertEqual(
@@ -1580,6 +1641,18 @@ class Releases(unittest.TestCase):
 
     def test_ambiguous_message_preserves_hold(self):
         self.exercise_confirmation(True, ambiguous=True)
+
+    def test_echo_chain(self):
+        self.exercise_confirmation(True, phases="chain")
+
+    def test_echo_chain_overflow(self):
+        self.exercise_confirmation(True, phases="overflow")
+
+    def test_echo_chain_conflict(self):
+        self.exercise_confirmation(True, phases="chain_conflict")
+
+    def test_echo_chain_missing(self):
+        self.exercise_confirmation(True, phases="chain_missing")
 
     def test_echo_extra_item(self):
         self.exercise_confirmation(True, phases="extra_item")

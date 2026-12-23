@@ -432,6 +432,7 @@ class Codex:
         origin = time.monotonic_ns()
         frames = []
         phase = prefix = None
+        prefix_bytes = 0
 
         def phase_error(reason):
             self.meta["phase_error"] = dict(
@@ -495,10 +496,16 @@ class Codex:
                 if (
                     self.phased
                     and kind == "start"
-                    and label == "final_answer"
+                    and label in ("commentary", "final_answer")
                     and phase == "commentary"
                     and text is not None
-                    and prefix is None
+                    and prefix_bytes + len(text.encode("utf8", "surrogatepass"))
+                    <= 2**24
+                    and (
+                        label == "final_answer"
+                        or prefix is None
+                        or len(prefix.get("additional", [])) < 5
+                    )
                     and isinstance(item, str)
                     and item
                     and item != message
@@ -506,7 +513,13 @@ class Codex:
                 ):
                     # Commentary never drives an action. Keep its public evidence
                     # and the original first-visible timestamp across the handoff.
-                    prefix = dict(item=message, text=text, frames=frames, terminal=item)
+                    prefix_bytes += len(text.encode("utf8", "surrogatepass"))
+                    note = dict(item=message, text=text, frames=frames)
+                    if prefix is None:
+                        prefix = note
+                    else:
+                        prefix.setdefault("additional", []).append(note)
+                    prefix["terminal"] = item
                     self.meta.setdefault("commentary", {})[turn] = prefix
                     self.seen_items.add(message)
                     frames = []
@@ -592,7 +605,10 @@ class Codex:
                         if label == "commentary" and (not started or not self.partial):
                             phase_error("unbound_commentary")
                         if prefix:
-                            if label != "final_answer" or not self.partial:
+                            if (
+                                label not in ("commentary", "final_answer")
+                                or not self.partial
+                            ):
                                 phase_error("unbound_terminal")
                             if not self.agree(prefix["text"], text):
                                 phase_error("different_actions")

@@ -339,7 +339,9 @@ def _session(db, *, config=None, actions=None, authority=None, evaluate=None):
         db.save(config)
         agent = _Script(actions)
     editor = Workspace(db, config)
-    instructions = instructions_for(config)
+    instructions = instructions_for(
+        config, reg["conditions"]["guide"] if live else GUIDE
+    )
     messages = [
         dict(role="developer", content=instructions),
         dict(role="user", content=config["prompt"]),

@@ -136,7 +136,10 @@ def _prefixes(raw, reg):
     meta = raw["metadata"]
     records = meta.get("commentary", {})
     errors = meta.get("phase_error")
-    enabled = reg and reg["conditions"].get("terminal_action") == "matched-echo/1"
+    enabled = reg and reg["conditions"].get("terminal_action") in (
+        "matched-echo/1",
+        "matched-echo/2",
+    )
     if not enabled:
         require(
             "commentary" not in meta and "phase_error" not in meta,
@@ -177,12 +180,33 @@ def _prefixes(raw, reg):
             and errors["turn"] not in {r["request"] for r in raw["raw_usage"]},
             "phase hold",
         )
+    if reg["conditions"].get("terminal_action") != "matched-echo/2":
+        require(
+            all(
+                "additional" not in v and v["answer"][0]["phase"] == "final_answer"
+                for v in records.values()
+            ),
+            "historical handoff",
+        )
+    else:
+        require(
+            all(_prefix_bytes(v) <= 2**24 for v in records.values()), "commentary bytes"
+        )
     return records
+
+
+def _prefix_bytes(record):
+    if not record:
+        return 0
+    return sum(
+        len(n["text"].encode("utf8", "surrogatepass"))
+        for n in [record, *record.get("additional", [])]
+    )
 
 
 def _prefix(record, ack, visible, end, seen):
     require(
-        set(record) == {"item", "text", "frames", "terminal", "answer"}
+        set(record) - {"additional"} == {"item", "text", "frames", "terminal", "answer"}
         and isinstance(record["answer"], list)
         and record["answer"]
         and visible
@@ -205,7 +229,46 @@ def _prefix(record, ack, visible, end, seen):
         "phase visibility",
     )
     seen.add(record["item"])
+    extra = record.get("additional", [])
+    require(
+        isinstance(extra, list)
+        and ("additional" not in record or 1 <= len(extra) <= 6),
+        "commentary count",
+    )
+    last = record["frames"][-1]["ns"]
+    for note in extra:
+        require(
+            set(note) == {"item", "text", "frames"} and note["item"] not in seen,
+            "repeated commentary",
+        )
+        _public_item(
+            note["frames"], note["item"], "commentary", note["text"], end - origin
+        )
+        require(
+            note["frames"][0]["ns"] >= last
+            and decode(record["text"])[1] is not None
+            and decode(note["text"])[1] == decode(record["text"])[1],
+            "commentary drift",
+        )
+        seen.add(note["item"])
+        last = note["frames"][-1]["ns"]
+    first = record["answer"][0]
+    require(
+        first["ns"] >= last
+        and first["phase"] in ("commentary", "final_answer")
+        and (first["phase"] != "commentary" or len(extra) < 6)
+        and record["terminal"] not in seen,
+        "handoff order",
+    )
     return origin
+
+
+def _echo(record, text, elapsed):
+    if record["answer"][0]["phase"] == "commentary":
+        _public_item(record["answer"], record["terminal"], "commentary", text, elapsed)
+        left = decode(record["text"])[1]
+        return left is not None and left == decode(text)[1]
+    return _terminal(record, text, elapsed)
 
 
 def _terminal(record, text, elapsed):
@@ -304,7 +367,7 @@ def _turns(raw, reg, limit):
                     )
                 elif frames[-1]["kind"] == "complete":
                     require(
-                        _terminal(
+                        _echo(
                             prefix, raw["partial_response"], events[i]["ns"] - origin
                         ),
                         "terminal discrepancy",
@@ -328,7 +391,7 @@ def _turns(raw, reg, limit):
                             "partial timing",
                         )
                     require(
-                        frames[0]["phase"] == "final_answer"
+                        frames[0]["phase"] in ("commentary", "final_answer")
                         and frames[0]["count"] == 1
                         and set(frames[0])
                         == {"kind", "key", "phase", "ns", "end_ns", "count"}
@@ -382,7 +445,10 @@ def _turns(raw, reg, limit):
                 and canonical([rebuilt, row]) == canonical([source, usage[actions]]),
                 "usage mismatch",
             )
-            if reg["conditions"].get("terminal_action") == "matched-echo/1":
+            if reg["conditions"].get("terminal_action") in (
+                "matched-echo/1",
+                "matched-echo/2",
+            ):
                 require(
                     type(row["input"]) is type(row["output"]) is int
                     and row["output"] > 0
@@ -464,7 +530,7 @@ def _message_incident(raw, conditions):
     """Reconstruct the first failed framing rule from the minimal public trace."""
     meta = raw["metadata"]
     version = conditions.get("message_diagnostics")
-    phased = conditions.get("terminal_action") == "matched-echo/1"
+    phased = conditions.get("terminal_action") in ("matched-echo/1", "matched-echo/2")
     conflict = phased and meta.get("failure") == "message phase conflict"
     if version is None or (meta.get("failure") != "ambiguous message" and not conflict):
         require("message_incident" not in meta, "unexpected message incident")
@@ -509,11 +575,17 @@ def _message_incident(raw, conditions):
     previous = {message_key(row["item"]) for row in raw["raw_usage"]}
     prefix = meta.get("commentary", {}).get(trace["turn"])
     previous.update(message_key(v["item"]) for v in meta.get("commentary", {}).values())
+    previous.update(
+        message_key(n["item"])
+        for v in meta.get("commentary", {}).values()
+        for n in v.get("additional", [])
+    )
+    chain = conditions.get("terminal_action") == "matched-echo/2"
     if prefix is not None:
         require(
             frames[0]["ns"] >= prefix["frames"][-1]["ns"]
             and frames[0]["kind"] == "start"
-            and frames[0]["phase"] == "final_answer"
+            and frames[0]["phase"] in ("commentary", "final_answer")
             and frames[0]["key"] == message_key(prefix["terminal"]),
             "terminal binding",
         )
@@ -556,9 +628,27 @@ def _message_incident(raw, conditions):
                     phased
                     and completed
                     and label == "commentary"
+                    and (
+                        not chain
+                        or _prefix_bytes(prefix)
+                        + len(partial.encode("utf8", "surrogatepass"))
+                        <= 2**24
+                    )
                     and kind == "start"
-                    and frame["phase"] == "final_answer"
-                    and not prefix
+                    and (
+                        (
+                            chain
+                            and (
+                                frame["phase"] == "final_answer"
+                                or frame["phase"] == "commentary"
+                                and (
+                                    not prefix or len(prefix.get("additional", [])) < 5
+                                )
+                            )
+                        )
+                        or frame["phase"] == "final_answer"
+                        and not prefix
+                    )
                 ),
                 "legal terminal handoff",
             )
@@ -610,15 +700,19 @@ def _message_incident(raw, conditions):
                 elif phase == "commentary" and (not started or not streamed):
                     phase_reason = "unbound_commentary"
                 elif prefix:
-                    if phase != "final_answer" or not streamed:
+                    if phase not in ("commentary", "final_answer") or not streamed:
                         phase_reason = "unbound_terminal"
-                    elif not _terminal(
+                    elif not _echo(
                         dict(prefix, answer=frames[: index + 1]),
                         partial,
                         interrupted["ns"] - earliest_origin,
                     ):
                         phase_reason = "different_actions"
-                elif phase == "commentary" and index == len(frames) - 1:
+                if (
+                    not phase_reason
+                    and phase == "commentary"
+                    and index == len(frames) - 1
+                ):
                     phase_reason = "missing_terminal"
             if phase_reason:
                 reason = phase_reason

@@ -120,3 +120,10 @@ public streams and timings privately, including partial terminal frames
 on interruption. One request must have consistent gross input and output
 counts before delivery. Absent optional breakdowns remain unknown. Preserve
 the original time ceiling and every included-capacity check across phases.
+
+The prospective matched-echo/2 controller permits multiple corroborating
+commentary items under the [registered limits](../trials/README.md#repeated-commentary).
+Each additional handoff retains the prior public message and its timing.
+The initial visibility and the single invocation remain common to the
+whole turn. Delivery still requires one terminal action and consistent
+metering. Historical message rejections use their original rules.

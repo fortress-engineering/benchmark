@@ -45,7 +45,7 @@ def conditions():
         amendment="observable-service/1",
         capacity_confirmation="direct-recheck/1",
         message_diagnostics="message-incident/1",
-        terminal_action="matched-echo/1",
+        terminal_action="matched-echo/2",
         service_identity=check_id(os.environ.get("BENCHMARK_SERVICE")),
         subscription="shared-included",
         model=MODEL,
@@ -58,7 +58,8 @@ def conditions():
         maximum_submissions=3,
         capacity=CAPACITY.copy(),
         reserve=RESERVE.copy(),
-        guide=GUIDE,
+        guide=GUIDE
+        + "Send the JSON object once in the final answer only. Do not emit commentary, progress updates or partial answers.\n",
         python=sys.version,
         instruments={p: identity((root / p).read_bytes()) for p in paths},
     )
