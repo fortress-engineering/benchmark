@@ -6,8 +6,10 @@ from execution.subscription import (
     normalized,
     guard,
     ProviderError,
+    check_limit_fields,
     check_partial_update,
     check_windows,
+    same_partial_update,
 )
 from .grading import validate_verdict
 from .release import mirrored, pinned, released, snapshot_evidence, verify_config
@@ -909,10 +911,22 @@ def access(raw, conditions):
         "missing capacity samples",
     )
     partial = set()
+    protocol = conditions.get("capacity_confirmation")
+    revalidation = protocol in ("direct-recheck/1", "direct-recheck/2")
+    strict = protocol == "direct-recheck/2"
+    if strict:
+        require(
+            type(raw["started_utc_ns"]) is int
+            and set(meta["account"]) == {"type", "planType"}
+            and all(
+                not set(s) - {"index", "allowed", "consistent", "service"}
+                for s in samples
+            ),
+            "unexpected capacity fields",
+        )
     if "rechecks" in meta:
         require(
-            conditions.get("capacity_confirmation") == "direct-recheck/1"
-            and meta["rechecks"],
+            revalidation and isinstance(meta["rechecks"], list) and meta["rechecks"],
             "unregistered recheck",
         )
     require("withheld" not in meta and "failure" not in meta, "withheld response")
@@ -922,7 +936,9 @@ def access(raw, conditions):
         capacity = check["capacity"]
         require(type(capacity) is int and capacity in sent, "orphan recheck")
         pos = sent.index(capacity)
-        accepted = [e for e in raw["events"] if e["event"] == "request_accepted"][pos]
+        acknowledgments = [e for e in raw["events"] if e["event"] == "request_accepted"]
+        require(pos < len(acknowledgments), "unacknowledged recheck")
+        accepted = acknowledgments[pos]
         actions = [e for e in raw["events"] if e["event"] == "action"]
         require(
             pos < len(actions)
@@ -937,28 +953,65 @@ def access(raw, conditions):
             "late recheck",
         )
         bound = indexes[pos + 2] if pos + 2 < len(indexes) else len(meta["limits"])
+        paired = "second_notification" in check
+        fields = {
+            "notification",
+            "capacity",
+            "turn",
+            "direct",
+            "confirmed",
+            "confirmed_utc_ns",
+            "duration_ns",
+        }
+        if paired:
+            fields.update(
+                ("second_notification", "notification_ns", "second_notification_ns")
+            )
+        last = check.get("second_notification", i)
+        tolerance = 0 if strict else 10**9
         require(
-            type(i) is int
+            set(check) == fields
+            and type(i) is int
             and previous < capacity < i
-            and i + 1 < bound
+            and type(last) is int
+            and last == i + int(paired)
+            and last + 1 < bound
             and check["turn"] == accepted["turn"]
             and check["confirmed"] is True
             and type(check["confirmed_utc_ns"]) is int
-            and raw["started_utc_ns"] + accepted["ns"] - 10**9
-            <= check["confirmed_utc_ns"]
-            <= raw["started_utc_ns"] + end + 10**9
             and type(check["duration_ns"]) is int
             and 0 <= check["duration_ns"] <= end - accepted["ns"]
+            and raw["started_utc_ns"] + accepted["ns"] - tolerance
+            <= check["confirmed_utc_ns"] - (check["duration_ns"] if strict else 0)
+            and check["confirmed_utc_ns"] <= raw["started_utc_ns"] + end + tolerance
             and canonical(check["direct"])
-            == canonical(dict(index=i + 1, allowed=True, consistent=True)),
+            == canonical(dict(index=last + 1, allowed=True, consistent=True)),
             "unconfirmed update",
         )
-        previous = i + 1
-        partial.add(i)
+        if paired:
+            require(
+                protocol == "direct-recheck/2"
+                and type(check["notification_ns"]) is int
+                and type(check["second_notification_ns"]) is int
+                and 0
+                <= check["notification_ns"]
+                <= check["second_notification_ns"]
+                <= end - accepted["ns"] - check["duration_ns"]
+                and raw["started_utc_ns"]
+                + accepted["ns"]
+                + check["second_notification_ns"]
+                <= check["confirmed_utc_ns"] - check["duration_ns"]
+                and same_partial_update(meta["limits"][i], meta["limits"][last]),
+                "inconsistent repeated notification",
+            )
+        previous = last + 1
+        partial.update(range(i, last + 1))
     for i, limits in enumerate(meta["limits"]):
         try:
+            if strict:
+                check_limit_fields(limits)
             (check_partial_update if i in partial else guard)(meta["account"], limits)
-            if conditions.get("capacity_confirmation") == "direct-recheck/1":
+            if revalidation:
                 at = raw["started_utc_ns"]
                 if i in sent:
                     at += [e for e in raw["events"] if e["event"] == "request_sent"][
@@ -969,8 +1022,9 @@ def access(raw, conditions):
             raise ValueError("subscription guard failed") from exc
     for check in meta.get("rechecks", []):
         try:
+            start = 0 if strict else check["capacity"]
             check_windows(
-                meta["limits"][check["capacity"] : check["notification"] + 2],
+                meta["limits"][start : check["direct"]["index"] + 1],
                 check["confirmed_utc_ns"],
             )
         except ProviderError as exc:

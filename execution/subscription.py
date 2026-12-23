@@ -35,6 +35,101 @@ def check_partial_update(account, limits):
         raise ProviderError("cannot confirm included-only capacity")
 
 
+def check_limit_fields(limits):
+    """The second confirmation protocol accepts only known nested fields."""
+    if (
+        not isinstance(limits, dict)
+        or not isinstance(limits.get("credits"), dict)
+        or set(limits["credits"]) != {"balance", "hasCredits", "unlimited"}
+        or (
+            limits.get("limitName") is not None
+            and not isinstance(limits["limitName"], str)
+        )
+    ):
+        raise ProviderError("cannot confirm included-only capacity")
+    for name in ("primary", "secondary"):
+        window = limits.get(name)
+        if name == "secondary" and window is None:
+            continue
+        if not isinstance(window, dict) or set(window) != {
+            "usedPercent",
+            "resetsAt",
+            "windowDurationMins",
+        }:
+            raise ProviderError("invalid subscription telemetry")
+
+
+def contains_field(value, fields):
+    if isinstance(value, dict):
+        return bool(fields.intersection(value)) or any(
+            contains_field(v, fields) for v in value.values()
+        )
+    return isinstance(value, list) and any(contains_field(v, fields) for v in value)
+
+
+def check_offers(response):
+    """A reset offer cannot supply or contradict an entitlement."""
+    offer = response.get("rateLimitResetCredits")
+    if response.get("rateLimitUpsell") is not None:
+        raise ProviderError("cannot confirm included-only capacity")
+    if offer is None:
+        return
+    if (
+        not isinstance(offer, dict)
+        or set(offer) != {"availableCount", "credits"}
+        or type(offer["availableCount"]) is not int
+        or offer["availableCount"] < 0
+        or not isinstance(offer["credits"], list)
+        or contains_field(
+            offer["credits"],
+            {
+                "accountId",
+                "ordinaryUsageAllowed",
+                "spendControlReached",
+                "rateLimitReachedType",
+                "rateLimits",
+                "rateLimitsByLimitId",
+                "credits",
+                "hasCredits",
+                "unlimited",
+                "balance",
+                "individualLimit",
+                "normalModelSlug",
+            },
+        )
+    ):
+        raise ProviderError("cannot confirm included-only capacity")
+
+
+def nonempty_string(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def same_partial_update(first, second):
+    """Compare two partial samples without granting permission or changing either."""
+    if any(
+        not isinstance(sample, dict)
+        or sample.get("spendControlReached", True) is not None
+        for sample in (first, second)
+    ):
+        return False
+    aligned = second.copy()
+    for key in ("primary", "secondary"):
+        left, right = first.get(key), second.get(key)
+        if key == "secondary" and left is None and right is None:
+            continue
+        if (
+            not isinstance(left, dict)
+            or not isinstance(right, dict)
+            or type(left.get("resetsAt")) is not int
+            or type(right.get("resetsAt")) is not int
+            or abs(left["resetsAt"] - right["resetsAt"]) > 2
+        ):
+            return False
+        aligned[key] = dict(right, resetsAt=left["resetsAt"])
+    return canonical(first) == canonical(aligned)
+
+
 def check_windows(samples, confirmed_ns):
     """An ambiguous notification cannot bridge a quota reset or loss of a window."""
     for key in ("primary", "secondary"):
@@ -141,6 +236,11 @@ def message_key(value):
 class Codex:
     # Only a versioned controller may enable explicit public phase handling.
     phased = False
+    capacity_confirmation = None
+
+    @property
+    def strict_capacity(self):
+        return self.capacity_confirmation == "direct-recheck/2"
 
     def __init__(self, model, effort, tariff):
         self.service_pin = os.environ.get("BENCHMARK_SERVICE")
@@ -176,6 +276,11 @@ class Codex:
         if not line:
             raise ProviderError("app-server stopped")
         r = json.loads(line, object_pairs_hook=unique_fields)
+        if self.strict_capacity and (
+            not isinstance(r, dict)
+            or (r.get("params") is not None and not isinstance(r["params"], dict))
+        ):
+            raise ProviderError("provider interruption")
         params = r.get("params") or {}
         failed = (
             r.get("method") == "turn/completed"
@@ -234,11 +339,51 @@ class Codex:
             if r.get("id") == self.seq:
                 return r["result"]
 
+    def check_account(self, details, account):
+        routing = details.get("workspaceRouting", {})
+        if (
+            set(details)
+            - {
+                "account",
+                "requiresOpenaiAuth",
+                "accountId",
+                "userId",
+                "workspaceRouting",
+            }
+            or type(details.get("requiresOpenaiAuth", True)) is not bool
+            or ("userId" in details and not nonempty_string(details["userId"]))
+            or not isinstance(account, dict)
+            or set(account)
+            - {"type", "planType", "email", "id", "accountId", "workspaceName"}
+            or account.get("type") != "chatgpt"
+            or account.get("planType") != "promax"
+            or (
+                account.get("workspaceName") is not None
+                and not isinstance(account["workspaceName"], str)
+            )
+            or any(
+                not nonempty_string(account[k]) for k in ("email", "id") if k in account
+            )
+            or not isinstance(routing, dict)
+            or (
+                "workspaceRouting" in details
+                and set(routing)
+                != {"chatgptAccountId", "backendOrigin", "accountRoutingOverride"}
+            )
+            or not all(nonempty_string(x) for x in routing.values())
+            or details != getattr(self, "_account_details", details)
+        ):
+            raise ProviderError("cannot confirm included-only capacity")
+        self.check_account_id(details, account)
+        if routing:
+            self.check_account_id(dict(accountId=routing["chatgptAccountId"]))
+        self._account_details = details
+
     def check(self, deadline, *, recheck=None):
-        account = (
-            self.rpc("account/read", dict(refreshToken=False), deadline)["account"]
-            or {}
-        )
+        details = self.rpc("account/read", dict(refreshToken=False), deadline)
+        account = details.get("account") or {}
+        if self.strict_capacity:
+            self.check_account(details, account)
         identity_fields = tuple(account.get(k) for k in ("accountId", "id", "email"))
         if getattr(self, "_account_fields", identity_fields) != identity_fields:
             raise ProviderError("cannot confirm included-only capacity")
@@ -248,7 +393,10 @@ class Codex:
         response = self.rpc(
             "account/rateLimits/read", dict(supportsLunaReserve=False), deadline
         )
-        limits = response["rateLimits"]
+        if self.strict_capacity:
+            self.check_account_id(response)
+            check_offers(response)
+        limits = response.get("rateLimits")
         permission = response.get("ordinaryUsageAllowed")
         buckets = response.get("rateLimitsByLimitId")
         route = response.get("accountId")
@@ -281,8 +429,42 @@ class Codex:
             raise ProviderError("cannot confirm included-only capacity")
         return sample["index"]
 
-    def check_limits(self, limits):
+    def check_account_id(self, *records):
+        """Compare reported routing IDs in memory only."""
+        for record in records:
+            if "accountId" not in record:
+                continue
+            value = record["accountId"]
+            if (
+                not isinstance(value, str)
+                or not value.strip()
+                or value != getattr(self, "_account_id", value)
+            ):
+                raise ProviderError("cannot confirm included-only capacity")
+            self._account_id = value
+
+    def record_limits(self, limits):
+        if self.strict_capacity and contains_field(
+            limits,
+            {
+                "accountId",
+                "email",
+                "id",
+                "chatgptAccountId",
+                "userId",
+                "workspaceRouting",
+                "workspaceName",
+            },
+        ):
+            # Preserve the failed sample position without retaining identifiers.
+            self.meta["limits"].append(None)
+            raise ProviderError("cannot confirm included-only capacity")
         self.meta["limits"].append(limits)
+        if self.strict_capacity:
+            check_limit_fields(limits)
+
+    def check_limits(self, limits):
+        self.record_limits(limits)
         guard(self.account, limits)
         check_windows(self.meta["limits"], time.time_ns())
 

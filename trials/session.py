@@ -12,6 +12,7 @@ from execution.subscription import (
     check_partial_update,
     check_windows,
     message_key,
+    same_partial_update,
 )
 
 from .release import MODEL, approved, verify_config
@@ -55,6 +56,7 @@ class _Subscription(Codex):
 
     active_turn = None
     pending = None
+    capacity_confirmation = "direct-recheck/1"
 
     def drain_updates(self, deadline):
         # The controller has no outstanding RPC at these boundaries.
@@ -78,6 +80,14 @@ class _Subscription(Codex):
         finally:
             super().close()
 
+    def check(self, deadline, *, recheck=None):
+        index = super().check(deadline, recheck=recheck)
+        if self.strict_capacity:
+            self.drain_updates(deadline)
+            if time.monotonic() >= deadline:
+                raise TimeoutError()
+        return index
+
     def before_delivery(self, turn, deadline):
         self.active_turn = None
         if self.pending is None:
@@ -89,12 +99,22 @@ class _Subscription(Codex):
             if turn != check["turn"] or time.monotonic() >= deadline:
                 raise ProviderError("cannot confirm included-only capacity")
             index = self.check(deadline, recheck=check)
-            if index != check["notification"] + 1 or time.monotonic() >= deadline:
+            last = check.get("second_notification", check["notification"])
+            if index != last + 1 or time.monotonic() >= deadline:
                 raise ProviderError("cannot confirm included-only capacity")
-            check["confirmed_utc_ns"] = time.time_ns()
-            check_windows(
-                self.meta["limits"][check["capacity"] :], check["confirmed_utc_ns"]
-            )
+            if self.strict_capacity:
+                # Bind replay to the action clock. Independently verify expiry
+                # against the system UTC clock, even if it has advanced.
+                check_windows(self.meta["limits"], time.time_ns())
+                confirmed = time.monotonic_ns()
+                check["confirmed_utc_ns"] = self.utc_origin_ns + confirmed
+                check["duration_ns"] = confirmed - start
+                check_windows(self.meta["limits"], check["confirmed_utc_ns"])
+            else:
+                check["confirmed_utc_ns"] = time.time_ns()
+                check_windows(
+                    self.meta["limits"][check["capacity"] :], check["confirmed_utc_ns"]
+                )
             self.drain_updates(deadline)
             if time.monotonic() >= deadline:
                 raise ProviderError("cannot confirm included-only capacity")
@@ -103,7 +123,7 @@ class _Subscription(Codex):
         except TimeoutError as exc:
             raise ProviderError("cannot confirm included-only capacity") from exc
         finally:
-            check["duration_ns"] = time.monotonic_ns() - start
+            check.setdefault("duration_ns", time.monotonic_ns() - start)
 
     def before_ack(self, event):
         """Account for early item lifecycle notices without retaining their payloads."""
@@ -135,6 +155,11 @@ class _Subscription(Codex):
         )
 
     def rpc(self, method, params, deadline):
+        if self.strict_capacity and method != "turn/start":
+            # Never let a reply waiting before its request grant permission.
+            self.drain_updates(deadline)
+            if time.monotonic() >= deadline:
+                raise TimeoutError()
         if method == "turn/start":
             if self.pending is not None:
                 raise ProviderError("cannot confirm included-only capacity")
@@ -147,6 +172,12 @@ class _Subscription(Codex):
             self.start_record = dict(frames=[], reply=None)
             self.meta.setdefault("start_order", []).append(self.start_record)
         result = super().rpc(method, params, deadline)
+        if (
+            self.strict_capacity
+            and method in {"account/read", "account/rateLimits/read"}
+            and not isinstance(result, dict)
+        ):
+            raise ProviderError("cannot confirm included-only capacity")
         if method == "turn/start":
             turn = result["turn"]["id"]
             self.start_record["reply"] = message_key(turn)
@@ -162,14 +193,71 @@ class _Subscription(Codex):
             ):
                 raise ProviderError("early turn mismatch")
             self.mark("request_accepted", thread=self.meta["thread"], turn=turn)
+            self.accepted_origin = time.monotonic_ns()
             self.active_turn = turn
         return result
+
+    def partial_update(self, event):
+        params = event["params"]
+        fields = (set(event), set(params))
+        limits = self.meta["limits"]
+        index = len(limits)
+        update = params["rateLimits"]
+        self.record_limits(update)
+        check_partial_update(self.account, update)
+        check_windows(limits, time.time_ns())
+        stamp = time.monotonic_ns() - self.accepted_origin
+        if self.pending is None:
+            self.pending = dict(
+                notification=index, capacity=self.capacity, turn=self.active_turn
+            )
+            self.meta.setdefault("rechecks", []).append(self.pending)
+            self.notice_fields = fields
+            self.notice_ns = stamp
+            return
+        check = self.pending
+        if (
+            not self.strict_capacity
+            or "second_notification" in check
+            or index != check["notification"] + 1
+            or check["turn"] != self.active_turn
+            or check["capacity"] != self.capacity
+            or fields != self.notice_fields
+            or not same_partial_update(limits[index - 1], update)
+        ):
+            raise ProviderError("cannot confirm included-only capacity")
+        check.update(
+            second_notification=index,
+            notification_ns=self.notice_ns,
+            second_notification_ns=stamp,
+        )
 
     def receive(self, deadline):
         if time.monotonic() >= deadline:
             raise TimeoutError()
         event = super().receive(deadline)
         method = event.get("method")
+        if self.strict_capacity:
+            if "id" in event:
+                if (
+                    set(event) - {"id", "result", "jsonrpc"}
+                    or "result" not in event
+                    or event.get("jsonrpc", "2.0") != "2.0"
+                ):
+                    raise ProviderError("provider interruption")
+            elif (
+                not isinstance(method, str)
+                or not method
+                or set(event) - {"method", "params", "jsonrpc", "emittedAtMs"}
+                or type(event.get("emittedAtMs", 0)) is not int
+                or event.get("emittedAtMs", 0) < 0
+                or event.get("jsonrpc", "2.0") != "2.0"
+                or (
+                    method.startswith("account/")
+                    and method not in {"account/updated", "account/rateLimits/updated"}
+                )
+            ):
+                raise ProviderError("provider interruption")
         params = event.get("params") or {}
         thread = self.meta.get("thread")
         if thread and params.get("threadId", thread) != thread:
@@ -178,29 +266,31 @@ class _Subscription(Codex):
             set(params) - {"authMode", "planType", "reason"}
             or params.get("authMode") != "chatgpt"
             or params.get("planType") != "promax"
+            or (
+                self.strict_capacity
+                and (
+                    self.pending is not None
+                    or isinstance(params.get("reason"), (dict, list))
+                )
+            )
         ):
             raise ProviderError("cannot confirm included-only capacity")
         if method == "account/rateLimits/updated":
-            update = params["rateLimits"]
+            update = params.get("rateLimits")
             if (
-                not hasattr(self, "account")
+                not isinstance(update, dict)
+                or not hasattr(self, "account")
                 or set(params) - {"threadId", "turnId", "rateLimits"}
                 or params.get("turnId", self.active_turn) != self.active_turn
+                or (self.pending is not None and not self.active_turn)
             ):
-                self.meta["limits"].append(update)
-                raise ProviderError("cannot confirm included-only capacity")
-            if self.pending is not None:
-                self.meta["limits"].append(update)
+                self.record_limits(update)
                 raise ProviderError("cannot confirm included-only capacity")
             if self.active_turn and update.get("spendControlReached", True) is None:
-                index = len(self.meta["limits"])
-                self.meta["limits"].append(update)
-                check_partial_update(self.account, update)
-                check_windows(self.meta["limits"], time.time_ns())
-                self.pending = dict(
-                    notification=index, capacity=self.capacity, turn=self.active_turn
-                )
-                self.meta.setdefault("rechecks", []).append(self.pending)
+                self.partial_update(event)
+            elif self.pending is not None:
+                self.record_limits(update)
+                raise ProviderError("cannot confirm included-only capacity")
             else:
                 self.check_limits(update)
         if method in {"item/started", "item/completed"}:
@@ -381,6 +471,7 @@ def _session(db, *, config=None, actions=None, authority=None, evaluate=None):
         db.pin("start", authority, claim)
         agent = _Subscription(MODEL, "low", reg["tariff"])
         agent.service_pin = reg["conditions"]["service_identity"]
+        agent.capacity_confirmation = reg["conditions"]["capacity_confirmation"]
     else:
         config = verify_config(db, config)
         db.save(config)
@@ -402,6 +493,7 @@ def _session(db, *, config=None, actions=None, authority=None, evaluate=None):
     status = "timeout"
     started = time.time_ns()
     t0 = time.monotonic_ns()
+    agent.utc_origin_ns = started - t0
 
     def mark(event, **kwargs):
         stamp = time.monotonic_ns() - t0

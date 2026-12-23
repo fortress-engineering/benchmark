@@ -23,7 +23,14 @@ def scope(db, study):
     design = db.load(study, "balanced-design/1")
     mirrored(db, study)
     require(
-        fingerprint(plan(design["seed"], validation="validation" in design)) == study,
+        fingerprint(
+            plan(
+                design["seed"],
+                validation="validation" in design,
+                continuation=design.get("continuation"),
+            )
+        )
+        == study,
         "allocation drift",
     )
     return design["order"]
@@ -243,6 +250,8 @@ class _History:
 
     def __init__(self, db, study):
         self.db, self.study = db, study
+        self.boundary = None
+        self.holds = []
         self.sources = {}
         self.controls = {}
         self.incidents = {}
@@ -272,6 +281,8 @@ class _History:
         require(
             raw["authority"] == authority
             and raw["synthetic"] is False
+            and type(start["started_utc_ns"]) is type(raw["started_utc_ns"]) is int
+            and 0 < start["started_utc_ns"]
             and self.end <= start["started_utc_ns"] <= raw["started_utc_ns"],
             "session order violation",
         )
@@ -280,9 +291,16 @@ class _History:
         if thread := meta.get("thread"):
             require(thread not in self.threads, "reused thread")
             self.threads.add(thread)
-        for row in raw["usage"]:
-            require(row["request"] not in self.turns, "reused turn")
-            self.turns.add(row["request"])
+        current = set()
+        for event in raw["events"]:
+            if event["event"] == "request_accepted":
+                require(event["turn"] not in self.turns, "reused turn")
+                self.turns.add(event["turn"])
+                current.add(event["turn"])
+        require(
+            all(row["request"] in current for row in raw["usage"]),
+            "unacknowledged usage",
+        )
         return (
             not result["valid"]
             or raw["incomplete"]
@@ -297,14 +315,22 @@ class _History:
     def context(self, offset):
         require(offset % CONTROL_INTERVAL == 0 or self.incident, "unscheduled control")
         return dict(
-            study=self.study, offset=offset, prior=self.prior, incident=self.incident
+            study=self.study,
+            offset=offset,
+            prior=self.prior,
+            incident=self.incident,
+            **({"continuation": self.boundary} if self.boundary else {}),
         )
 
     def pair(self, offset):
+        from campaigns.continuation import allocation
+
+        pointer, context = allocation(self, offset)
+        return self.check_pair(pinned(self.db, "seal", pointer), context)
+
+    def check_pair(self, key, context):
         db = self.db
-        key = pinned(db, "seal", fingerprint([self.study, "control", offset]))
         pair = db.load(key, "neutral-pair/1")
-        context = self.context(offset)
         require(
             context.keys() <= pair.keys()
             and fingerprint({k: pair[k] for k in context}) == fingerprint(context),
@@ -403,12 +429,25 @@ class _History:
             },
             controls=self.controls.copy(),
             incidents=self.incidents.copy(),
+            **(
+                {"continuation": self.boundary, "holds": self.holds.copy()}
+                if self.boundary
+                else {}
+            ),
         )
 
 
 def _prefix(db, study, order, offset, *, closing=False):
-    history = _History(db, study)
-    for i, row in enumerate(order[:offset]):
+    link = db.load(study, "balanced-design/1").get("continuation")
+    start = 0
+    if link:
+        from campaigns.continuation import resume
+
+        history = resume(db, study, order, offset, link)
+        start = link["offset"]
+    else:
+        history = _History(db, study)
+    for i, row in enumerate(order[start:offset], start):
         if i % CONTROL_INTERVAL == 0 or history.incident:
             history.control(i)
         history.position(row)
@@ -431,7 +470,9 @@ def _before_pair(db, study, offset):
 @validated
 def control_context(db, study, offset):
     """Additional neutral-pair/1 fields to freeze before a scheduled or incident pair."""
-    return _before_pair(db, study, offset).context(offset)
+    from campaigns.continuation import allocation
+
+    return allocation(_before_pair(db, study, offset), offset)[1]
 
 
 @validated

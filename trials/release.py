@@ -35,6 +35,8 @@ def conditions():
         "execution/sandbox.py",
         "execution/Dockerfile",
         "campaigns/study.py",
+        "campaigns/recovery.py",
+        "campaigns/continuation.py",
         "measurements/interference.py",
         "measurements/__init__.py",
         "measurements/inference.py",
@@ -45,7 +47,7 @@ def conditions():
     return dict(
         validation="guarded-replay/1",
         amendment="observable-service/1",
-        capacity_confirmation="direct-recheck/1",
+        capacity_confirmation="direct-recheck/2",
         message_diagnostics="message-incident/1",
         terminal_action="matched-echo/2",
         start_order="bound-lifecycle/1",
@@ -269,7 +271,12 @@ def registration_record(
                 == "guarded-replay/1",
                 "prior study is replay only",
             )
-        require(set(slots) <= roster(db, study).keys(), "unplanned slot")
+        rows = roster(db, study)
+        require(set(slots) <= rows.keys(), "unplanned slot")
+        cut = (
+            db.load(study, "balanced-design/1").get("continuation", {}).get("offset", 0)
+        )
+        require(not set(slots).intersection(list(rows)[:cut]), "historical position")
     return dict(
         schema="trial-registration/1",
         slots=slots,

@@ -68,11 +68,11 @@ identities were prepared in advance. Neither digest grants permission.
 
 ### Confirmation after a partial quota notification
 
-For newly registered conditions with `capacity_confirmation` set to
-`direct-recheck/1`, apply the [direct revalidation protocol](../execution/README.md#direct-revalidation-during-a-turn).
+For `capacity_confirmation` use the separately registered `direct-recheck/2`
+for new sessions and preserve `direct-recheck/1` in earlier evidence. Apply the [direct revalidation protocol](../execution/README.md#direct-revalidation-during-a-turn).
 The original service amendment and independent reading gate remain in force.
 A recheck belongs to one acknowledged turn and its request-specific capacity
-read. It must bind the raw notification to a new affirmative direct read,
+read. It must bind each raw notification to a new affirmative direct read,
 a timely delivered action and matching usage. Replay rejects reuse,
 unlinked confirmations, missing timing and records from a different
 protocol. Preserve invalid attempts and their evidence even when they

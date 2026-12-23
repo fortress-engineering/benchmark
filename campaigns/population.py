@@ -84,7 +84,7 @@ def schedule(seed):
                     yield slot(stage, task, scale, labels[j])
 
 
-def plan(seed, *, validation=True):
+def plan(seed, *, validation=True, continuation=None):
     rows = list(schedule(seed))
     bounds = {}
     for stage in "ABDC":
@@ -92,8 +92,23 @@ def plan(seed, *, validation=True):
         bounds[stage] = dict(
             count=len(subset), minutes=sum(s["minutes"] for s in subset)
         )
+    extension = {}
+    if continuation is not None:
+        offset = continuation["offset"]
+        if (
+            not validation
+            or type(offset) is not int
+            or offset % CONTROL_INTERVAL
+            or not 0 < offset < bounds["A"]["count"]
+            or continuation["parent"] != fingerprint(plan(seed))
+            or set(continuation) != {"parent", "offset", "hold"}
+        ):
+            raise ValueError("invalid continuation")
+        check_id(continuation["hold"])
+        extension = dict(continuation=continuation)
     return dict(
         schema="balanced-design/1",
+        **extension,
         **({"validation": "guarded-replay/1"} if validation else {}),
         seed=seed,
         order=rows,

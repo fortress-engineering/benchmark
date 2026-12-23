@@ -46,23 +46,51 @@ def _capacity(meta, requests, signals):
 
     resolved = {}
     for record in meta.get("rechecks", []):
-        i = record["notification"]
+        if not isinstance(record, dict) or not isinstance(
+            record.get("direct", {}), dict
+        ):
+            signals.add("capacity_unconfirmed")
+            continue
+        i = record.get("notification")
         answer = record.get("direct", {})
+        if type(i) is not int or not 0 <= i < len(limits) - 1:
+            signals.add("capacity_unconfirmed")
+            continue
+        last = i
+        if "second_notification" in record:
+            from execution.subscription import same_partial_update
+
+            last = record["second_notification"]
+            if (
+                type(last) is not int
+                or last != i + 1
+                or last + 1 >= len(limits)
+                or not same_partial_update(limits[i], limits[last])
+            ):
+                signals.add("capacity_unconfirmed")
+                continue
+        confirmation = last + 1
         if (
-            type(i) is int
-            and 0 <= i < len(limits) - 1
-            and i not in direct
-            and i + 1 not in direct
+            all(
+                x not in direct and x not in resolved
+                for x in range(i, confirmation + 1)
+            )
+            and isinstance(limits[i], dict)
+            and isinstance(limits[confirmation], dict)
+            and type(record.get("duration_ns")) is int
+            and record["duration_ns"] >= 0
             and limits[i].get("spendControlReached", True) is None
-            and limits[i + 1].get("spendControlReached") is False
-            and answer.get("index") == i + 1
+            and limits[confirmation].get("spendControlReached") is False
+            and type(answer.get("index")) is int
+            and answer["index"] == confirmation
             and answer.get("allowed") is True
             and answer.get("consistent") is True
             and record.get("confirmed") is True
             and not meta.get("failure")
         ):
-            resolved[i] = i + 1
-            direct[i + 1] = dict(
+            for x in range(i, confirmation):
+                resolved[x] = confirmation
+            direct[confirmation] = dict(
                 allowed=True, consistent=True, recheck_ns=record["duration_ns"]
             )
         else:

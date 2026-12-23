@@ -8,7 +8,14 @@ from .workspace import require
 def roster(db, study):
     design = db.load(study, "balanced-design/1")
     require(
-        fingerprint(plan(design["seed"], validation="validation" in design)) == study,
+        fingerprint(
+            plan(
+                design["seed"],
+                validation="validation" in design,
+                continuation=design.get("continuation"),
+            )
+        )
+        == study,
         "invalid study design",
     )
     return {slot["id"]: slot for slot in design["order"]}

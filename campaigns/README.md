@@ -76,6 +76,52 @@ The final study close requires the trailing pair. The closure keeps
 cumulative `controls` by decimal offset and `incidents` by position ID as
 separate maps of review digests. Only scored positions appear in `sources`.
 
+## Continuing after an interrupted neutral control
+
+An incomplete neutral exercise cannot pass. Preserve its original seal
+allocation and every claim, journal, result, review and partial usage row.
+A passing reading in a failed pair grants no credit toward a new pair.
+[Recovery](recovery.py) recognizes only an independently reviewed interruption
+of included-capacity confirmation before any submission in that exercise.
+Bind a `trial-control-hold/1` to the pair, registration, method, reviewer,
+ordered results and evidence at `fingerprint([pair, "hold"])`. Require
+`allow_new_registration` true and `dispatch_authorized` false. Independently
+authenticate the dated evidence and both custody copies. A hold cannot
+authorize a start, erase an observation or clear a control.
+
+A change to the quota instrument during feasibility requires a separate
+study. [Continuation](continuation.py) supports a single transition from
+`direct-recheck/1` to `direct-recheck/2` at a scheduled interior A boundary.
+Rebuild `plan(seed, continuation=link)` with the original seed. The link
+contains the original study digest in `parent`, the consumed prefix length
+in `offset` and the exact interrupted control decision in `hold`.
+Retain the full order and replay every original claim, approval, intervention
+and advancement. No position in that prefix may be enrolled again.
+
+1. Independently qualify the new instrument with two fresh exercises after
+   the hold. Preserve the complete qualification, including independently
+   authenticated verdicts, in both stores. Freeze the successor pilot with
+   the same subjects, protocol and task records. Review the evaluator and
+   the registration-only change in its roster validation.
+2. Bind both waves, the new qualification, method, conditions and reviewed
+   evidence in a `study-continuation/1` at
+   `fingerprint([parent, "continuation"])`. This decision permits preparation
+   only. The successor must separately pass its own boundary pair, beginning
+   with reading. Register and release only the remaining positions.
+3. For a later eligible neutral interruption in the successor, keep the
+   prior allocation. After fresh evidence and a separate independent hold
+   decision, reconstruct `control_context` including `replaces`. Use the
+   immutable key `fingerprint([study, "control", offset, replaces])` for
+   that fresh pair. The replay checks every link in order. A valid adverse
+   outcome or other unresolved failure still blocks progression.
+4. Report controller cohorts separately. Reconciliation across the boundary
+   serves custody and enrollment accounting only. Include all holds and
+   original evidence references. Show missingness by serial position,
+   complete blocks, pairs with both observations, the effect of omitting
+   one serial position uniformly, and bounds for missing outcomes. Retain
+   every position in the primary record and avoid causal claims from these
+   diagnostics.
+
 ## Historical replay during release
 
 New designs add `validation` with value `guarded-replay/1`. To recover a

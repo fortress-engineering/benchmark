@@ -212,6 +212,13 @@ Keep separate dimensions, guardrails and dissent visible.
 
 ### Subscription revalidation evidence
 
+Under `direct-recheck/2` two matching partial quota notifications may
+reference the same fresh direct confirmation. Preserve each index, record
+the direct check and its duration once, and count the turn once. Treat
+malformed or unresolved samples as a pause. Distinguish earlier controller
+cohorts in every analysis. A continuation resolves historical unit identities
+in the original study and carries the new boundary decision in the closure.
+
 Under `direct-recheck/1` the ordered quota samples retain the unresolved
 notification, its `confirmed_by` index on success and the separate direct
 read. The session metadata stores the turn, original preflight index,

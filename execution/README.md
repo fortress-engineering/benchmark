@@ -55,7 +55,7 @@ state and the exact authorized subject release before any live call.
 
 ### Direct revalidation during a turn
 
-The prospective `direct-recheck/1` procedure keeps the original affirmative
+Both `direct-recheck/1` and `direct-recheck/2` keep the original affirmative
 checks before setup and every model request. Inspect queued notifications
 before sending, before delivery and at shutdown. Refuse an unexpected account
 mode or plan, a conflicting route or bucket, a supplemental balance, a
@@ -63,6 +63,26 @@ fallback model, an unknown individual limit or a rate or spending stop.
 Check reported account identifiers in memory only. No account identifier
 belongs in the archive. This procedure cannot detect a silent provider
 change or a notification that has yet to arrive.
+
+Under `direct-recheck/2`, inspect the queue before each RPC and again
+before accepting a direct capacity check. A reply queued before its request
+or a duplicate reply stops the attempt. A successful reply envelope may
+contain only `id`, `result` and an optional `jsonrpc` set to `"2.0"`.
+Notification envelopes may carry a nonnegative integer `emittedAtMs`.
+This provider timestamp cannot establish when a check or action occurred.
+Reject unrecognized account notifications. Require all reported `accountId`
+values to be nonempty strings that agree across account and quota reads.
+When workspace routing is present, compare its `chatgptAccountId` with
+these values. Keep the user and routing details stable across reads and
+in memory only. Reject a change of backend or routing override.
+
+The quota snapshot's `credits` record must contain exactly `hasCredits`,
+`unlimited` and `balance`. A separate `rateLimitResetCredits` offer may
+contain a nonnegative integer `availableCount` and a `credits` list.
+Reject contradictory eligibility signals and any non-null `rateLimitUpsell`.
+Each applicable window must contain exactly `usedPercent`,
+`windowDurationMins` and `resetsAt`. A limit name, when present, must be
+a string or null. Neither an offer nor a notification grants permission.
 
 Each applicable quota window must remain present, unexpired and below
 95 percent used. Require consistent durations, nondecreasing usage and
@@ -74,6 +94,30 @@ cannot explain an observed delay or a change in utilization.
 Only an explicit null `spendControlReached` in an otherwise acceptable
 notification during an acknowledged turn can enter revalidation. It grants
 no permission. Withhold the action and finish receiving the existing stream.
+
+Under `direct-recheck/1`, a second pending notification stops the attempt.
+Only a registration specifying `direct-recheck/2` permits a second partial
+notification. The two quota samples must be consecutive, belong to the same
+acknowledged request and arrive before turn completion. Valid message events
+from that turn may intervene. Require the same notification fields and
+unchanged usage in every window. Only the reset times may differ in the
+quota snapshots, within the same two-second limit. The two notifications
+may have different emission times. Any other quota or account update while
+confirmation is pending stops the attempt.
+
+Keep both snapshots unchanged. For a pair the recheck retains the original
+`notification` index, the adjacent `second_notification` index, and
+`notification_ns` and `second_notification_ns` measured from acknowledgement
+on the monotonic clock. The next quota sample must be the single direct
+confirmation for both. A lone notification keeps its original record shape.
+
+For every `direct-recheck/2` confirmation, derive `confirmed_utc_ns` from
+the session's UTC start plus elapsed monotonic nanoseconds. Check window
+expiry against both this timestamp and the current system UTC time.
+Replay requires the full recheck duration to fit between acknowledgement
+and delivery and, for a pair, to start after both updates. Only historical
+`direct-recheck/1` replay keeps the one-second wall clock tolerance.
+
 At the turn boundary, under the same deadline, read the account and quota
 once more with reserve fallback disabled. Require ordinary usage explicitly
 allowed, an exact matching Codex bucket and spending control explicitly

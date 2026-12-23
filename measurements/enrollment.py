@@ -59,6 +59,11 @@ def reconcile(db, plan, spec):
         "invalid checkpoint",
     )
     first_block = next(iter(slots.values()))["block"]
+    continuation = db.load(study, "balanced-design/1").get("continuation")
+    historical = set()
+    if continuation:
+        require(scope == "stage", "original onboarding only")
+        historical = set(list(slots)[: continuation["offset"]])
     positions = {
         k: s
         for k, s in slots.items()
@@ -94,7 +99,8 @@ def reconcile(db, plan, spec):
         if unit in ledger:
             return ledger[unit]
         slot = slots[unit]
-        authority = _lookup(db, "plan", fingerprint([study, unit]))
+        origin = continuation["parent"] if unit in historical else study
+        authority = _lookup(db, "plan", fingerprint([origin, unit]))
         digest = _lookup(db, "receipt", authority) if authority else None
         status = "missing"
         dependency = slot["after"] or slot["briefing"]
@@ -118,7 +124,7 @@ def reconcile(db, plan, spec):
             require(
                 raw["authority"] == authority
                 and not raw["synthetic"]
-                and release["study"] == study
+                and release["study"] == origin
                 and release["slot"] == unit
                 and release["truth"],
                 "unassigned receipt",
