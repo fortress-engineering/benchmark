@@ -1,7 +1,13 @@
 """Structural replay against an independent anchor. No client or grader calls."""
 
 from campaigns.archive import canonical, check_id, fingerprint, identity
-from execution.subscription import normalized, guard, ProviderError
+from execution.subscription import (
+    normalized,
+    guard,
+    ProviderError,
+    check_partial_update,
+    check_windows,
+)
 from .grading import validate_verdict
 from .release import mirrored, pinned, released, snapshot_evidence, verify_config
 from .session import accounting, instructions_for, observations, stage_for
@@ -271,11 +277,6 @@ def access(raw, conditions):
         ),
         "isolation drift",
     )
-    for limits in meta["limits"]:
-        try:
-            guard(meta["account"], limits)
-        except ProviderError as exc:
-            raise ValueError("subscription guard failed") from exc
     samples = meta["included"]
     service = check_id(conditions["service_identity"])
     require(
@@ -308,6 +309,73 @@ def access(raw, conditions):
         all(type(i) is int for i in sent) and sent == indexes[1 : 1 + len(sent)],
         "missing capacity samples",
     )
+    partial = set()
+    if "rechecks" in meta:
+        require(
+            conditions.get("capacity_confirmation") == "direct-recheck/1"
+            and meta["rechecks"],
+            "unregistered recheck",
+        )
+    require("withheld" not in meta and "failure" not in meta, "withheld response")
+    previous = -1
+    for check in meta.get("rechecks", []):
+        i = check["notification"]
+        capacity = check["capacity"]
+        require(type(capacity) is int and capacity in sent, "orphan recheck")
+        pos = sent.index(capacity)
+        accepted = [e for e in raw["events"] if e["event"] == "request_accepted"][pos]
+        actions = [e for e in raw["events"] if e["event"] == "action"]
+        require(
+            pos < len(actions)
+            and pos < len(raw["usage"])
+            and raw["usage"][pos]["request"] == accepted["turn"],
+            "undelivered turn",
+        )
+        end = actions[pos]["ns"]
+        opened = next((e["ns"] for e in raw["events"] if e["event"] == "opened"), None)
+        require(
+            opened is not None and end < opened + raw["timing"]["ceiling_ns"],
+            "late recheck",
+        )
+        bound = indexes[pos + 2] if pos + 2 < len(indexes) else len(meta["limits"])
+        require(
+            type(i) is int
+            and previous < capacity < i
+            and i + 1 < bound
+            and check["turn"] == accepted["turn"]
+            and check["confirmed"] is True
+            and type(check["confirmed_utc_ns"]) is int
+            and raw["started_utc_ns"] + accepted["ns"] - 10**9
+            <= check["confirmed_utc_ns"]
+            <= raw["started_utc_ns"] + end + 10**9
+            and type(check["duration_ns"]) is int
+            and 0 <= check["duration_ns"] <= end - accepted["ns"]
+            and canonical(check["direct"])
+            == canonical(dict(index=i + 1, allowed=True, consistent=True)),
+            "unconfirmed update",
+        )
+        previous = i + 1
+        partial.add(i)
+    for i, limits in enumerate(meta["limits"]):
+        try:
+            (check_partial_update if i in partial else guard)(meta["account"], limits)
+            if conditions.get("capacity_confirmation") == "direct-recheck/1":
+                at = raw["started_utc_ns"]
+                if i in sent:
+                    at += [e for e in raw["events"] if e["event"] == "request_sent"][
+                        sent.index(i)
+                    ]["ns"]
+                check_windows(meta["limits"][: i + 1], at)
+        except ProviderError as exc:
+            raise ValueError("subscription guard failed") from exc
+    for check in meta.get("rechecks", []):
+        try:
+            check_windows(
+                meta["limits"][check["capacity"] : check["notification"] + 2],
+                check["confirmed_utc_ns"],
+            )
+        except ProviderError as exc:
+            raise ValueError("inconsistent quota window") from exc
     if conditions["image"].startswith("sha256:"):
         require(
             all(p["image"] == conditions["image"] for p in raw["processes"]),

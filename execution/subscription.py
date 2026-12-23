@@ -23,6 +23,53 @@ def client_id():
 
 
 def guard(account, limits):
+    _check_capacity(account, limits)
+    if limits.get("spendControlReached") is not False:
+        raise ProviderError("cannot confirm included-only capacity")
+
+
+def check_partial_update(account, limits):
+    """Validate known fields only. This never grants permission."""
+    _check_capacity(account, limits)
+    if "spendControlReached" not in limits or limits["spendControlReached"] is not None:
+        raise ProviderError("cannot confirm included-only capacity")
+
+
+def check_windows(samples, confirmed_ns):
+    """An ambiguous notification cannot bridge a quota reset or loss of a window."""
+    for key in ("primary", "secondary"):
+        windows = [sample.get(key) for sample in samples]
+        if key == "secondary" and all(w is None for w in windows):
+            continue
+        if any(
+            not isinstance(w, dict)
+            or type(w.get("resetsAt")) is not int
+            or type(w.get("windowDurationMins")) is not int
+            or w["windowDurationMins"] <= 0
+            for w in windows
+        ):
+            raise ProviderError("invalid subscription telemetry")
+        resets = [w["resetsAt"] for w in windows]
+        duration = windows[0]["windowDurationMins"]
+        used = [w["usedPercent"] for w in windows]
+        if (
+            min(resets) * 10**9 <= confirmed_ns
+            or max(resets) - min(resets) > 2
+            or max(resets) * 10**9 > confirmed_ns + (duration * 60 + 2) * 10**9
+            or any(w["windowDurationMins"] != duration for w in windows)
+            or used != sorted(used)
+        ):
+            raise ProviderError("cannot confirm included-only capacity")
+
+
+def unique_fields(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ProviderError("provider interruption")
+    return obj
+
+
+def _check_capacity(account, limits):
     if account.get("type") != "chatgpt" or account.get("planType") != "promax":
         raise ProviderError("require the registered ChatGPT subscription")
     credits = limits.get("credits") or {}
@@ -32,8 +79,22 @@ def guard(account, limits):
         or credits.get("balance") not in ("0", "0.0", "0.00")
         or limits.get("limitId") != "codex"
         or limits.get("planType") != account["planType"]
-        or limits.get("rateLimitReachedType")
-        or limits.get("spendControlReached") is not False
+        or limits.get("rateLimitReachedType") is not None
+        or limits.get("individualLimit") is not None
+        or limits.get("normalModelSlug") is not None
+        or set(limits)
+        - {
+            "credits",
+            "individualLimit",
+            "limitId",
+            "limitName",
+            "normalModelSlug",
+            "planType",
+            "primary",
+            "rateLimitReachedType",
+            "secondary",
+            "spendControlReached",
+        }
         or not limits.get("primary")
     ):
         raise ProviderError("cannot confirm included-only capacity")
@@ -104,7 +165,7 @@ class Codex:
             raise TimeoutError("elapsed limit")
         if not line:
             raise ProviderError("app-server stopped")
-        r = json.loads(line)
+        r = json.loads(line, object_pairs_hook=unique_fields)
         params = r.get("params") or {}
         failed = (
             r.get("method") == "turn/completed"
@@ -156,14 +217,20 @@ class Codex:
                 "turn/completed",
             ):
                 raise ProviderError("unexpected turn event")
+            if "id" in r and (type(r["id"]) is not int or r["id"] != self.seq):
+                raise ProviderError("provider interruption")
             if r.get("id") == self.seq:
                 return r["result"]
 
-    def check(self, deadline):
+    def check(self, deadline, *, recheck=None):
         account = (
             self.rpc("account/read", dict(refreshToken=False), deadline)["account"]
             or {}
         )
+        identity_fields = tuple(account.get(k) for k in ("accountId", "id", "email"))
+        if getattr(self, "_account_fields", identity_fields) != identity_fields:
+            raise ProviderError("cannot confirm included-only capacity")
+        self._account_fields = identity_fields
         self.account = {k: account.get(k) for k in ("type", "planType")}
         self.meta["account"] = self.account.copy()
         response = self.rpc(
@@ -172,13 +239,31 @@ class Codex:
         limits = response["rateLimits"]
         permission = response.get("ordinaryUsageAllowed")
         buckets = response.get("rateLimitsByLimitId")
+        route = response.get("accountId")
+        linked = getattr(self, "_route", route) == route
+        self._route = route
         # A notification has no entitlement field. Never count it as a fresh read.
         sample = dict(
             index=len(self.meta["limits"]),
             allowed=permission if type(permission) is bool else None,
-            consistent=isinstance(buckets, dict) and buckets.get("codex") == limits,
+            consistent=isinstance(buckets, dict)
+            and linked
+            and not set(response)
+            - {
+                "accountId",
+                "ordinaryUsageAllowed",
+                "rateLimitResetCredits",
+                "rateLimitUpsell",
+                "rateLimits",
+                "rateLimitsByLimitId",
+            }
+            and set(buckets) == {"codex"}
+            and canonical(buckets.get("codex")) == canonical(limits),
         )
-        self.meta["included"].append(sample)
+        if recheck is None:
+            self.meta["included"].append(sample)
+        else:
+            recheck["direct"] = sample
         self.check_limits(limits)
         if sample["allowed"] is not True or not sample["consistent"]:
             raise ProviderError("cannot confirm included-only capacity")
@@ -187,6 +272,7 @@ class Codex:
     def check_limits(self, limits):
         self.meta["limits"].append(limits)
         guard(self.account, limits)
+        check_windows(self.meta["limits"], time.time_ns())
 
     def service_check(self, deadline):
         """Observe public catalog identity. It cannot attest internal provider revisions."""
@@ -302,6 +388,9 @@ class Codex:
     def visible(self, turn, item):
         pass
 
+    def before_delivery(self, turn, deadline):
+        pass
+
     def next(self, messages, budget, timeout):
         deadline = time.monotonic() + timeout
         self.capacity = self.check(deadline)
@@ -332,6 +421,8 @@ class Codex:
         self.partial = []
         while True:
             r = self.receive(deadline)
+            if "id" in r:
+                raise ProviderError("provider interruption")
             method = r.get("method")
             params = r.get("params", {})
             if params.get("threadId", thread) != thread:
@@ -392,6 +483,13 @@ class Codex:
                 break
         if not total or total == self.last:
             raise ProviderError("missing turn usage")
+        try:
+            self.before_delivery(turn, deadline)
+        except Exception:
+            self.meta["withheld"] = dict(
+                turn=turn, total=total, item=message, text=text
+            )
+            raise
         original, row = normalized(total, self.last, turn, self.model, self.tariff)
         if total.get("inputTokens", 0) - self.last.get("inputTokens", 0) > 272000:
             self.meta["outside_tariff"] = True

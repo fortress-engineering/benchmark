@@ -3,6 +3,7 @@
 import json
 import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -408,7 +409,9 @@ class Trials(unittest.TestCase):
             limitId="codex",
             planType="promax",
             spendControlReached=False,
-            primary=dict(usedPercent=7),
+            primary=dict(
+                usedPercent=7, windowDurationMins=60, resetsAt=int(time.time()) + 900
+            ),
             credits=dict(hasCredits=False, unlimited=False, balance="0"),
         )
         account = dict(type="chatgpt", planType="promax", email="private")
@@ -499,7 +502,9 @@ class Trials(unittest.TestCase):
             planType="promax",
             spendControlReached=False,
             credits=dict(hasCredits=False, unlimited=False, balance="0"),
-            primary=dict(usedPercent=94),
+            primary=dict(
+                usedPercent=94, windowDurationMins=60, resetsAt=int(time.time()) + 900
+            ),
         )
         packets = [
             dict(id=1, result=dict(account=account)),
@@ -537,6 +542,7 @@ class Trials(unittest.TestCase):
                 params=dict(rateLimits=dict(limits, primary=dict(usedPercent=95))),
             ),
         ]
+        after = packets.pop()
         for packet in packets:
             if "method" in packet and packet["method"] != "account/rateLimits/updated":
                 p = packet["params"]
@@ -545,11 +551,16 @@ class Trials(unittest.TestCase):
                     p["itemId"] = "visible"
                 if "item" in p:
                     p["item"]["id"] = "visible"
-            agent.events.put(json.dumps(packet))
-        with patch.object(agent, "send"), patch.object(agent, "service_check"):
+
+        def send(id, **kw):
+            for packet in packets[id - 1 : id] if id < 3 else packets[2:]:
+                agent.events.put(json.dumps(packet))
+
+        with patch.object(agent, "send", send), patch.object(agent, "service_check"):
             self.assertEqual(agent.next([dict(content="test")], None, 1), FINISH)
         self.assertEqual(events, ["request_sent", "request_accepted", "first_visible"])
         self.assertNotIn("private", str((agent.log, agent.meta, agent.requests)))
+        agent.events.put(json.dumps(after))
         with self.assertRaisesRegex(ProviderError, "reserve"):
             agent.receive(10**9)
 
@@ -602,7 +613,8 @@ class Trials(unittest.TestCase):
             agent = _Subscription("gpt-6.3-astra", "low", None)
             agent.meta["thread"] = "fixture"
             agent.mark = lambda *a, **kw: None
-            for p in [
+            scripted_access(agent)
+            responses = [
                 dict(id=1, result=dict(turn=dict(id="turn"))),
                 dict(
                     method="item/agentMessage/delta",
@@ -611,12 +623,16 @@ class Trials(unittest.TestCase):
                     ),
                 ),
                 dict(method=method, params=dict(threadId="fixture", **params)),
-            ]:
-                agent.events.put(json.dumps(p))
+            ]
+
+            def send(**kw):
+                for p in responses:
+                    agent.events.put(json.dumps(p))
+
             with (
                 patch.object(agent, "check", return_value=0),
                 patch.object(agent, "service_check"),
-                patch.object(agent, "send"),
+                patch.object(agent, "send", send),
                 self.assertRaises(ProviderError),
             ):
                 agent.next([dict(content="test")], None, 1)
@@ -674,7 +690,9 @@ def scripted_access(agent):
             planType="promax",
             limitId="codex",
             spendControlReached=False,
-            primary=dict(usedPercent=10),
+            primary=dict(
+                usedPercent=10, windowDurationMins=60, resetsAt=int(time.time()) + 900
+            ),
             credits=dict(hasCredits=False, unlimited=False, balance="0"),
         )
     )
@@ -736,6 +754,9 @@ def scripted_turn(agent, actions, thread):
     agent.requests.append(row)
     agent.log.append(raw)
     return text
+
+
+TURN_LOOP = Codex.next
 
 
 class Releases(unittest.TestCase):
@@ -1248,3 +1269,117 @@ class Releases(unittest.TestCase):
         self.assertEqual(report["chains"]["maintenance"]["assigned"], 2)
         self.assertTrue(report["blocked"])
         self.assertIsNone(report["chains"]["maintenance"]["unconditional"])
+
+    def exercise_confirmation(self, allowed):
+        """Run the real turn loop against a local, event-driven transport."""
+        from measurements.interference import assess
+        from .release import approved
+
+        db = self.db
+        key, gates = self.register(neutral=True)
+        reading = prepare(db, key, 0, self.config, gates)
+        registration = db.load(key, "trial-registration/1")
+        editing = prepare(
+            db, key, 1, db.load(registration["configs"][1], "trial-config/1"), gates
+        )
+        calls = []
+
+        def setup(agent, instructions):
+            scripted_access(agent)
+            agent.meta["thread"] = "fixture"
+            agent.meta["limits"].pop()
+            agent.meta["included"].pop()
+            limits = agent.meta["limits"][0]
+            agent.service_check = lambda deadline: agent.meta["included"][-1].update(
+                service="a" * 64
+            )
+
+            def put(**packet):
+                agent.events.put(json.dumps(packet))
+
+            def send(id, method, params):
+                calls.append(method)
+                turn_number = calls.count("turn/start")
+                if method == "account/read":
+                    put(id=id, result=dict(account=agent.meta["account"]))
+                elif method == "account/rateLimits/read":
+                    fresh = calls.count(method)
+                    put(
+                        id=id,
+                        result=dict(
+                            ordinaryUsageAllowed=allowed if fresh == 2 else True,
+                            rateLimits=limits,
+                            rateLimitsByLimitId=dict(codex=limits),
+                        ),
+                    )
+                elif method == "turn/start":
+                    turn = f"turn-{turn_number}"
+                    item = f"item-{turn_number}"
+                    text = [
+                        '{"action":"list"}',
+                        json.dumps(dict(action="finish", answer='["answer"]')),
+                    ][turn_number - 1]
+                    put(id=id, result=dict(turn=dict(id=turn)))
+
+                    def event(kind, **values):
+                        put(
+                            method=kind,
+                            params=dict(threadId="fixture", turnId=turn, **values),
+                        )
+
+                    event("item/agentMessage/delta", itemId=item, delta=text)
+                    put(
+                        method="account/rateLimits/updated",
+                        params=dict(rateLimits=dict(limits, spendControlReached=None)),
+                    )
+                    event(
+                        "item/completed",
+                        item=dict(type="agentMessage", id=item, text=text),
+                    )
+                    event(
+                        "thread/tokenUsage/updated",
+                        tokenUsage=dict(
+                            total=dict(
+                                inputTokens=50 * turn_number,
+                                outputTokens=8 * turn_number,
+                                cachedInputTokens=0,
+                                reasoningOutputTokens=0,
+                            )
+                        ),
+                    )
+                    event("turn/completed", turn=dict(id=turn, status="completed"))
+                else:
+                    self.fail(method)
+
+            agent.send = send
+
+        with patch.object(Codex, "open", setup), patch.object(Codex, "next", TURN_LOOP):
+            outcome = dispatch(db, reading)
+        self.assertEqual(outcome, verify(db, fingerprint(outcome)))
+        raw = db.load(outcome["receipt"], "trial-session/1")
+        self.assertIs(outcome["valid"], allowed)
+        self.assertEqual(
+            assess(raw, outcome)["recommendation"], "continue" if allowed else "pause"
+        )
+        self.assertEqual(calls.count("turn/start"), 2 if allowed else 1)
+        self.assertEqual(len(raw["submissions"]), int(allowed))
+        self.assertEqual(len(raw["tools"]), int(allowed))
+        self.assertEqual(
+            [s["index"] for s in raw["metadata"]["included"]],
+            [0, 1, 4] if allowed else [0, 1],
+        )
+        self.assertEqual(
+            [c["direct"]["index"] for c in raw["metadata"]["rechecks"]],
+            [3, 6] if allowed else [3],
+        )
+        with self.assertRaisesRegex(ValueError, "already dispatched"):
+            approved(db, reading, None)
+        # Even a correct reading and two successful rechecks cannot replace independent review.
+        with self.assertRaises((ValueError, FileNotFoundError)):
+            approved(db, editing, None)
+
+    def test_confirmed_turns_preserve_review_gate(self):
+        self.exercise_confirmation(True)
+
+    def test_denied_turn_preserves_hold(self):
+        self.exercise_confirmation(False)

@@ -44,6 +44,29 @@ def _capacity(meta, requests, signals):
             signals.add("capacity_unconfirmed")
         direct[index] = dict(allowed=allowed, consistent=consistent)
 
+    resolved = {}
+    for record in meta.get("rechecks", []):
+        i = record["notification"]
+        answer = record.get("direct", {})
+        if (
+            type(i) is int
+            and 0 <= i < len(limits) - 1
+            and i not in direct
+            and i + 1 not in direct
+            and limits[i].get("spendControlReached", True) is None
+            and limits[i + 1].get("spendControlReached") is False
+            and answer.get("index") == i + 1
+            and answer.get("allowed") is True
+            and answer.get("consistent") is True
+            and record.get("confirmed") is True
+            and not meta.get("failure")
+        ):
+            resolved[i] = i + 1
+            direct[i + 1] = dict(
+                allowed=True, consistent=True, recheck_ns=record["duration_ns"]
+            )
+        else:
+            signals.add("capacity_unconfirmed")
     samples = []
     peak = {}
     for index, sample in enumerate(limits):
@@ -52,9 +75,11 @@ def _capacity(meta, requests, signals):
         limited = bool(sample.get("rateLimitReachedType"))
         if limited:
             signals.add("rate_limit")
-        if sample.get("spendControlReached") is not False:
+        if sample.get("spendControlReached") is not False and index not in resolved:
             signals.add("capacity_unconfirmed")
         row = dict(index=index, check=direct.get(index), limited=limited)
+        if index in resolved:
+            row["confirmed_by"] = resolved[index]
         for name in ("primary", "secondary"):
             window = sample.get(name)
             row[name] = None
@@ -72,7 +97,7 @@ def _capacity(meta, requests, signals):
                 used_percent=used, resets_at=reset if type(reset) is int else None
             )
         samples.append(row)
-    return dict(samples=samples, checks=len(checks), peak_used_percent=peak)
+    return dict(samples=samples, checks=len(direct), peak_used_percent=peak)
 
 
 def _timing(raw, result):

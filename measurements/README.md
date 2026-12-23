@@ -209,3 +209,18 @@ changes as descriptive unless adjacent matched intervals exclude zero in
 opposite directions. Pass `inference.crossings(points, SCALES)` with the
 registered ascending scale sequence. Missing intermediate ranks break adjacency.
 Keep separate dimensions, guardrails and dissent visible.
+
+### Subscription revalidation evidence
+
+Under `direct-recheck/1` the ordered quota samples retain the unresolved
+notification, its `confirmed_by` index on success and the separate direct
+read. The session metadata stores the turn, original preflight index,
+notification index, direct confirmation, UTC time and monotonic duration.
+Count confirmation reads separately from model invocations. The reported
+`recheck_ns` is already inside the request interval. Do not add it to the
+elapsed total, subtract it from scored time or attribute it to reasoning.
+A withheld response may have visible text and cumulative counters before
+delivery. Retain them as incident evidence. Keep incomplete accounting
+explicit, with no inferred submission or zero-cost replacement. Use
+`trials.verify` before interpreting the monitor. Unresolved capacity
+requires a pause and review.

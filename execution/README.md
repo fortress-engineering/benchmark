@@ -53,6 +53,36 @@ Developer tests of the provider protocol are offline. An operator must
 independently authenticate dated signoffs, custody, the current subscription
 state and the exact authorized subject release before any live call.
 
+### Direct revalidation during a turn
+
+The prospective `direct-recheck/1` procedure keeps the original affirmative
+checks before setup and every model request. Inspect queued notifications
+before sending, before delivery and at shutdown. Refuse an unexpected account
+mode or plan, a conflicting route or bucket, a supplemental balance, a
+fallback model, an unknown individual limit or a rate or spending stop.
+Check reported account identifiers in memory only. No account identifier
+belongs in the archive. This procedure cannot detect a silent provider
+change or a notification that has yet to arrive.
+
+Each applicable quota window must remain present, unexpired and below
+95 percent used. Require consistent durations, nondecreasing usage and
+reset times within two seconds of one another over the session. The two
+seconds allow rounding of reset timestamps. They add no time to any task.
+A reset spanning the session is a hold. A change of consumers alone
+cannot explain an observed delay or a change in utilization.
+
+Only an explicit null `spendControlReached` in an otherwise acceptable
+notification during an acknowledged turn can enter revalidation. It grants
+no permission. Withhold the action and finish receiving the existing stream.
+At the turn boundary, under the same deadline, read the account and quota
+once more with reserve fallback disabled. Require ordinary usage explicitly
+allowed, an exact matching Codex bucket and spending control explicitly
+clear. Check window continuity again. Release the action only on success.
+A missing field, denial, repeated notification during this check, conflict,
+timeout or unresolved update stops the attempt. Preserve the incident.
+Never start another model request to resolve an update. The next model
+request still requires a separate preflight and service check.
+
 ## Preparing the toolchain
 
 Use the pinned Go base in [worker.py](worker.py). An optional local image

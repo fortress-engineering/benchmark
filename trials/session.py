@@ -7,7 +7,7 @@ import time
 from campaigns.archive import fingerprint, identity
 from .grading import validate_verdict
 from execution.provider import ProviderError
-from execution.subscription import Codex
+from execution.subscription import Codex, check_partial_update, check_windows
 
 from .release import MODEL, approved, verify_config
 from .workspace import GUIDE, EDITS, PAGES, Workspace, decode, require
@@ -16,8 +16,64 @@ from .workspace import GUIDE, EDITS, PAGES, Workspace, decode, require
 class _Subscription(Codex):
     """Retain visible responses and usage. Never archive private reasoning events."""
 
+    active_turn = None
+    pending = None
+
+    def drain_updates(self, deadline):
+        # The controller has no outstanding RPC at these boundaries.
+        while not self.events.empty():
+            packet = self.receive(deadline)
+            if "id" in packet or packet.get("method") in {
+                "turn/completed",
+                "thread/tokenUsage/updated",
+                "item/agentMessage/delta",
+                "item/started",
+                "item/completed",
+            }:
+                raise ProviderError("provider interruption")
+
+    def close(self):
+        try:
+            self.active_turn = None
+            self.drain_updates(time.monotonic() + 1)
+            if self.pending is not None:
+                raise ProviderError("cannot confirm included-only capacity")
+        finally:
+            super().close()
+
+    def before_delivery(self, turn, deadline):
+        self.active_turn = None
+        if self.pending is None:
+            self.drain_updates(deadline)
+            return
+        check = self.pending
+        start = time.monotonic_ns()
+        try:
+            if turn != check["turn"] or time.monotonic() >= deadline:
+                raise ProviderError("cannot confirm included-only capacity")
+            index = self.check(deadline, recheck=check)
+            if index != check["notification"] + 1 or time.monotonic() >= deadline:
+                raise ProviderError("cannot confirm included-only capacity")
+            check["confirmed_utc_ns"] = time.time_ns()
+            check_windows(
+                self.meta["limits"][check["capacity"] :], check["confirmed_utc_ns"]
+            )
+            self.drain_updates(deadline)
+            if time.monotonic() >= deadline:
+                raise ProviderError("cannot confirm included-only capacity")
+            check["confirmed"] = True
+            self.pending = None
+        except TimeoutError as exc:
+            raise ProviderError("cannot confirm included-only capacity") from exc
+        finally:
+            check["duration_ns"] = time.monotonic_ns() - start
+
     def rpc(self, method, params, deadline):
         if method == "turn/start":
+            if self.pending is not None:
+                raise ProviderError("cannot confirm included-only capacity")
+            self.drain_updates(deadline)
+            check_windows(self.meta["limits"], time.time_ns())
             if time.monotonic() >= deadline:
                 raise TimeoutError()
             self.mark("request_sent", capacity=self.capacity)
@@ -27,6 +83,7 @@ class _Subscription(Codex):
             if not turn or any(row["request"] == turn for row in self.requests):
                 raise ProviderError("invalid turn id")
             self.mark("request_accepted", thread=self.meta["thread"], turn=turn)
+            self.active_turn = turn
         return result
 
     def receive(self, deadline):
@@ -38,8 +95,35 @@ class _Subscription(Codex):
         thread = self.meta.get("thread")
         if thread and params.get("threadId", thread) != thread:
             raise ProviderError("cross-thread event")
-        if method == "account/rateLimits/updated" and hasattr(self, "account"):
-            self.check_limits(params["rateLimits"])
+        if method == "account/updated" and (
+            set(params) - {"authMode", "planType", "reason"}
+            or params.get("authMode") != "chatgpt"
+            or params.get("planType") != "promax"
+        ):
+            raise ProviderError("cannot confirm included-only capacity")
+        if method == "account/rateLimits/updated":
+            update = params["rateLimits"]
+            if (
+                not hasattr(self, "account")
+                or set(params) - {"threadId", "turnId", "rateLimits"}
+                or params.get("turnId", self.active_turn) != self.active_turn
+            ):
+                self.meta["limits"].append(update)
+                raise ProviderError("cannot confirm included-only capacity")
+            if self.pending is not None:
+                self.meta["limits"].append(update)
+                raise ProviderError("cannot confirm included-only capacity")
+            if self.active_turn and update.get("spendControlReached", True) is None:
+                index = len(self.meta["limits"])
+                self.meta["limits"].append(update)
+                check_partial_update(self.account, update)
+                check_windows(self.meta["limits"], time.time_ns())
+                self.pending = dict(
+                    notification=index, capacity=self.capacity, turn=self.active_turn
+                )
+                self.meta.setdefault("rechecks", []).append(self.pending)
+            else:
+                self.check_limits(update)
         if method in {"item/started", "item/completed"}:
             if params["item"]["type"] not in {
                 "agentMessage",
@@ -276,6 +360,10 @@ def _session(db, *, config=None, actions=None, authority=None, evaluate=None):
             try:
                 text = agent.next(messages, None, remaining / 1e9)
             except TimeoutError:
+                if live and getattr(agent, "pending", None) is not None:
+                    raise ProviderError(
+                        "cannot confirm included-only capacity"
+                    ) from None
                 if live and time.monotonic_ns() - t0 < deadline:
                     raise ProviderError("premature request timeout")
                 mark("timeout")

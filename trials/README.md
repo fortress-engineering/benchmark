@@ -66,6 +66,20 @@ registration's `reviewer`, `passed` true and an authenticated `evidence`
 digest. This post-reading gate remains mandatory even if both release
 identities were prepared in advance. Neither digest grants permission.
 
+### Confirmation after a partial quota notification
+
+For newly registered conditions with `capacity_confirmation` set to
+`direct-recheck/1`, apply the [direct revalidation protocol](../execution/README.md#direct-revalidation-during-a-turn).
+The original service amendment and independent reading gate remain in force.
+A recheck belongs to one acknowledged turn and its request-specific capacity
+read. It must bind the raw notification to a new affirmative direct read,
+a timely delivered action and matching usage. Replay rejects reuse,
+unlinked confirmations, missing timing and records from a different
+protocol. Preserve invalid attempts and their evidence even when they
+cannot establish entitlement. Reproduce earlier conditions with their
+original revision. A new registration needs its own independent decision,
+approval digests and explicit user authorization.
+
 ## Release sequence
 
 ```python
