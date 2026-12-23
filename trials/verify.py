@@ -280,6 +280,102 @@ def _terminal(record, text, elapsed):
     return left is not None and left == decode(text)[1]
 
 
+def _start_order(raw, reg):
+    meta = raw["metadata"]
+    if not reg or reg["conditions"].get("start_order") != "bound-lifecycle/1":
+        require("start_order" not in meta, "unregistered startup evidence")
+        return
+    events = raw["events"]
+    rows = meta.get("start_order", [])
+    starts = [i for i, e in enumerate(events) if e["event"] == "request_sent"]
+    require(isinstance(rows, list) and len(rows) == len(starts), "request ledger")
+    seen = set()
+    for row, i in zip(rows, starts):
+        frames = row["frames"]
+        end = events[i + 1]
+        reply = row["reply"]
+        require(
+            set(row) == {"frames", "reply"}
+            and isinstance(frames, list)
+            and len(frames) <= 9
+            and (reply is None or check_id(reply)),
+            "startup record",
+        )
+        last = 0
+        denied = False
+        for j, frame in enumerate(frames):
+            require(
+                set(frame) == {"method", "kind", "turn", "thread", "has_id", "ns"}
+                and frame["method"]
+                in (
+                    "item/started",
+                    "item/completed",
+                    "item/agentMessage/delta",
+                    "thread/tokenUsage/updated",
+                    "turn/completed",
+                )
+                and frame["kind"] in (None, "userMessage", "reasoning", "agentMessage")
+                and all(
+                    frame[k] is None or check_id(frame[k]) for k in ("thread", "turn")
+                )
+                and type(frame["has_id"]) is bool
+                and type(frame["ns"]) is int
+                and last <= frame["ns"] <= end["ns"] - events[i]["ns"]
+                and not denied,
+                "startup frame",
+            )
+            last = frame["ns"]
+            denied = (
+                j >= 8
+                or frame["has_id"]
+                or frame["method"] not in ("item/started", "item/completed")
+                or frame["kind"] not in ("userMessage", "reasoning")
+                or not frame["thread"]
+                or frame["thread"] != message_key(meta["thread"])
+                or not frame["turn"]
+                or frame["turn"] in seen
+                or frame["turn"] != frames[0]["turn"]
+            )
+        if end["event"] == "request_accepted":
+            require(
+                not denied
+                and reply == message_key(end["turn"])
+                and all(f["turn"] == reply for f in frames),
+                "ack binding",
+            )
+            seen.add(reply)
+        else:
+            require(
+                raw["incomplete"] and end["event"] in ("interrupted", "timeout"),
+                "unbound start",
+            )
+            failure = meta.get("failure")
+            if end["event"] == "timeout":
+                require(
+                    not denied and reply is None and failure is None,
+                    "unexpected timed reply",
+                )
+            elif denied:
+                require(
+                    failure == "unexpected turn event" and reply is None,
+                    "unbound event",
+                )
+            elif reply in seen:
+                require(failure == "invalid turn id", "reused reply")
+            elif reply is not None:
+                require(
+                    frames
+                    and reply != frames[0]["turn"]
+                    and failure == "early turn mismatch",
+                    "unbound reply",
+                )
+            else:
+                require(
+                    failure not in ("unexpected turn event", "early turn mismatch"),
+                    "false startup rejection",
+                )
+
+
 def _turns(raw, reg, limit):
     """Consume the event stream once, retaining boundaries of persisted steps."""
     events = raw["events"]
@@ -296,6 +392,7 @@ def _turns(raw, reg, limit):
     usage = raw["usage"]
     original = raw["raw_usage"]
     prefixes = _prefixes(raw, reg)
+    _start_order(raw, reg)
     require(len(usage) == len(original), "request count")
     i = 1
 

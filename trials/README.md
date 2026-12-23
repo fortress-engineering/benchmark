@@ -26,7 +26,7 @@ assignment. A rehearsal has no admission path. Script exhaustion simulates an
 outstanding request at timeout. Native commands still use the pinned offline
 Docker worker. Run `python -B -m unittest trials.test_trials` for scripted tests.
 
-## Prospective amendment Ã‚Â· observable-service/1
+## Prospective amendment Ãƒâ€šÃ‚Â· observable-service/1
 
 This rule applies to newly registered studies only. Preserve the previous
 protocol, release denials and archived conditions with their original
@@ -313,3 +313,23 @@ to the same valid action as the final answer. Rejection, metering, quota
 and deadline rules otherwise follow version 1. Preserve the complete chain
 under the original first-visible event. Include the added guide and
 instrument version in the condition comparison and requalify before use.
+
+### Startup order
+
+Under bound-lifecycle/1 each sent request has one startup record. Until
+the matching RPC reply, permit up to eight item start or completion notices
+for the user message or reasoning lifecycle only. Their nonempty thread
+and provisional turn must agree with the open client and a fresh turn in
+the reply. An early visible response, delta, token update, turn completion,
+foreign identity, RPC identifier on a notice or ninth event blocks admission.
+Keep subscription, service and activity checks active throughout. Delivery
+and action parsing still require acknowledgement. Neither early notices nor
+the reply reset a clock.
+
+Retain only method, allowlisted item class, opaque thread and turn links,
+RPC-ID presence and elapsed nanoseconds relative to the local send marker.
+Record a ninth rejected notice if present. The bound concerns recorded
+metadata. No private reasoning, prompt echo or packet body is collected by
+this instrument. Replay checks event timing, rejection and acknowledgement
+bindings. The prior unexpected-event code by itself cannot identify the
+notice or establish whether it was related to the current request.

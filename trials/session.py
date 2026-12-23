@@ -7,7 +7,12 @@ import time
 from campaigns.archive import fingerprint, identity
 from .grading import validate_verdict
 from execution.provider import ProviderError
-from execution.subscription import Codex, check_partial_update, check_windows
+from execution.subscription import (
+    Codex,
+    check_partial_update,
+    check_windows,
+    message_key,
+)
 
 from .release import MODEL, approved, verify_config
 from .workspace import GUIDE, EDITS, PAGES, Workspace, decode, require
@@ -100,6 +105,35 @@ class _Subscription(Codex):
         finally:
             check["duration_ns"] = time.monotonic_ns() - start
 
+    def before_ack(self, event):
+        """Account for early item lifecycle notices without retaining their payloads."""
+        params = event.get("params") or {}
+        packet = params.get("item") or {}
+        kind = packet.get("type") if isinstance(packet, dict) else None
+        if kind not in ("userMessage", "reasoning", "agentMessage"):
+            kind = None
+        row = dict(
+            method=event["method"],
+            kind=kind,
+            thread=message_key(params.get("threadId")),
+            turn=message_key(params.get("turnId")),
+            has_id="id" in event,
+            ns=time.monotonic_ns() - self.sent_origin,
+        )
+        frames = self.start_record["frames"]
+        frames.append(row)
+        return (
+            len(frames) <= 8
+            and not row["has_id"]
+            and row["method"] in ("item/started", "item/completed")
+            and kind in ("userMessage", "reasoning")
+            and row["thread"]
+            and row["thread"] == message_key(self.meta["thread"])
+            and row["turn"]
+            and row["turn"] == frames[0]["turn"]
+            and not any(message_key(q["request"]) == row["turn"] for q in self.requests)
+        )
+
     def rpc(self, method, params, deadline):
         if method == "turn/start":
             if self.pending is not None:
@@ -109,11 +143,24 @@ class _Subscription(Codex):
             if time.monotonic() >= deadline:
                 raise TimeoutError()
             self.mark("request_sent", capacity=self.capacity)
+            self.sent_origin = time.monotonic_ns()
+            self.start_record = dict(frames=[], reply=None)
+            self.meta.setdefault("start_order", []).append(self.start_record)
         result = super().rpc(method, params, deadline)
         if method == "turn/start":
             turn = result["turn"]["id"]
-            if not turn or any(row["request"] == turn for row in self.requests):
+            self.start_record["reply"] = message_key(turn)
+            if (
+                not isinstance(turn, str)
+                or not turn
+                or any(row["request"] == turn for row in self.requests)
+            ):
                 raise ProviderError("invalid turn id")
+            if any(
+                frame["turn"] != self.start_record["reply"]
+                for frame in self.start_record["frames"]
+            ):
+                raise ProviderError("early turn mismatch")
             self.mark("request_accepted", thread=self.meta["thread"], turn=turn)
             self.active_turn = turn
         return result
@@ -465,6 +512,7 @@ def _session(db, *, config=None, actions=None, authority=None, evaluate=None):
                 "message phase conflict",
                 "unexpected text event",
                 "unexpected turn event",
+                "early turn mismatch",
                 "incomplete turn",
                 "premature request timeout",
                 "invalid turn usage",

@@ -226,6 +226,8 @@ class Codex:
                 "thread/tokenUsage/updated",
                 "turn/completed",
             ):
+                if method == "turn/start" and self.phased and self.before_ack(r):
+                    continue
                 raise ProviderError("unexpected turn event")
             if "id" in r and (type(r["id"]) is not int or r["id"] != self.seq):
                 raise ProviderError("provider interruption")

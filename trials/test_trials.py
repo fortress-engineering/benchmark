@@ -716,6 +716,9 @@ def finished(agent, *args):
     scripted_access(agent)
     agent.meta["thread"] = "thread"
     agent.mark("request_sent", capacity=agent.meta["included"][-1]["index"])
+    agent.meta.setdefault("start_order", []).append(
+        dict(frames=[], reply=identity("abc".encode()))
+    )
     agent.mark("request_accepted", thread="thread", turn="abc")
     raw, row = normalized(
         dict(inputTokens=30, cachedInputTokens=10, outputTokens=10),
@@ -737,6 +740,9 @@ def scripted_turn(agent, actions, thread):
     text = actions[i]
     agent.meta["thread"] = thread
     agent.mark("request_sent", capacity=agent.meta["included"][-1]["index"])
+    agent.meta.setdefault("start_order", []).append(
+        dict(frames=[], reply=identity(turn.encode()))
+    )
     agent.mark("request_accepted", thread=thread, turn=turn)
     raw, row = normalized(
         dict(
@@ -1068,6 +1074,9 @@ class Releases(unittest.TestCase):
                 return SUBMIT
             scripted_access(agent)
             agent.mark("request_sent", capacity=agent.meta["included"][-1]["index"])
+            agent.meta.setdefault("start_order", []).append(
+                dict(frames=[], reply=identity("next".encode()))
+            )
             agent.mark("request_accepted", thread="thread", turn="next")
             ns = 900_000_001_000
             raise TimeoutError()
@@ -1270,7 +1279,9 @@ class Releases(unittest.TestCase):
         self.assertTrue(report["blocked"])
         self.assertIsNone(report["chains"]["maintenance"]["unconditional"])
 
-    def exercise_confirmation(self, allowed, ambiguous=False, phases=None):
+    def exercise_confirmation(
+        self, allowed, ambiguous=False, phases=None, ordering=None
+    ):
         """Run the real turn loop against a local, event-driven transport."""
         from measurements.interference import assess
         from .release import approved
@@ -1319,7 +1330,28 @@ class Releases(unittest.TestCase):
                         '{"action":"list"}',
                         json.dumps(dict(action="finish", answer='["answer"]')),
                     ][turn_number - 1]
-                    put(id=id, result=dict(turn=dict(id=turn)))
+                    if ordering:
+                        for n in range(9 if ordering == "overflow" else 2):
+                            early = dict(
+                                threadId="fixture",
+                                turnId="different" if ordering == "mismatch" else turn,
+                                item=dict(
+                                    type="agentMessage"
+                                    if ordering == "visible"
+                                    else ("userMessage" if not n else "reasoning"),
+                                    id="test",
+                                    text="never-retain-packet",
+                                ),
+                            )
+                            put(method="item/started", params=early)
+                    put(
+                        id=id,
+                        result=dict(
+                            turn=dict(id=None if ordering == "invalid_id" else turn)
+                        ),
+                    )
+                    if ordering in ("mismatch", "overflow", "visible", "invalid_id"):
+                        return
 
                     def event(kind, **values):
                         put(
@@ -1458,6 +1490,40 @@ class Releases(unittest.TestCase):
             outcome = dispatch(db, reading)
         self.assertEqual(outcome, verify(db, fingerprint(outcome)))
         raw = db.load(outcome["receipt"], "trial-session/1")
+        if ordering:
+            from copy import deepcopy
+            from .verify import _start_order
+
+            rows = raw["metadata"]["start_order"]
+            self.assertNotIn("never-retain-packet", json.dumps(raw))
+            if ordering != "valid":
+                self.assertFalse(outcome["valid"])
+                self.assertFalse(raw["tools"] or raw["usage"])
+                self.assertEqual(
+                    raw["metadata"]["failure"],
+                    "invalid turn id"
+                    if ordering == "invalid_id"
+                    else "early turn mismatch"
+                    if ordering == "mismatch"
+                    else "unexpected turn event",
+                )
+                return
+            self.assertEqual(len(rows), 2)
+            self.assertEqual(len(rows[0]["frames"]), 2)
+            for field, value in (
+                ("thread", "a" * 64),
+                ("turn", "a" * 64),
+                ("kind", "agentMessage"),
+                ("ns", 10**18),
+                ("has_id", True),
+                ("method", "turn/completed"),
+            ):
+                bad = deepcopy(raw)
+                bad["metadata"]["start_order"][0]["frames"][0][field] = value
+                with self.assertRaises(ValueError):
+                    _start_order(bad, registration)
+            with self.assertRaises(ValueError):
+                _start_order(raw, dict(conditions={}))
         if phases == "overflow":
             self.assertFalse(outcome["valid"])
             self.assertEqual(
@@ -1641,6 +1707,21 @@ class Releases(unittest.TestCase):
 
     def test_ambiguous_message_preserves_hold(self):
         self.exercise_confirmation(True, ambiguous=True)
+
+    def test_echo_early_invalid_ack(self):
+        self.exercise_confirmation(True, ordering="invalid_id")
+
+    def test_echo_early_bound(self):
+        self.exercise_confirmation(True, phases="chain", ordering="valid")
+
+    def test_echo_early_foreign(self):
+        self.exercise_confirmation(True, ordering="mismatch")
+
+    def test_echo_early_visible(self):
+        self.exercise_confirmation(True, ordering="visible")
+
+    def test_echo_early_overflow(self):
+        self.exercise_confirmation(True, ordering="overflow")
 
     def test_echo_chain(self):
         self.exercise_confirmation(True, phases="chain")

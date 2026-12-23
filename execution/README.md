@@ -127,3 +127,11 @@ Each additional handoff retains the prior public message and its timing.
 The initial visibility and the single invocation remain common to the
 whole turn. Delivery still requires one terminal action and consistent
 metering. Historical message rejections use their original rules.
+
+The [startup-order protocol](../trials/README.md#startup-order) verifies
+non-output lifecycle notices against the subsequent turn acknowledgement.
+It applies only while waiting on a registered turn start. Other RPCs retain
+the strict unexpected-event guard. No provisional output or usage is acted
+upon. Report a failed session and its last affirmative capacity evidence
+separately. The conservative monitor can signal unconfirmed capacity on
+interruption even when earlier direct checks were affirmative.

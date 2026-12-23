@@ -46,6 +46,7 @@ def conditions():
         capacity_confirmation="direct-recheck/1",
         message_diagnostics="message-incident/1",
         terminal_action="matched-echo/2",
+        start_order="bound-lifecycle/1",
         service_identity=check_id(os.environ.get("BENCHMARK_SERVICE")),
         subscription="shared-included",
         model=MODEL,
