@@ -257,3 +257,14 @@ Set `TRIALS_DOCKER=1` when running the unit tests to include the two-module
 integration fixture. It requires a running local Docker engine, the previously
 qualified image already on disk and a filesystem supporting hard links. All
 provider protocol tests use scripted packets and never launch a client.
+
+Registrations with `message_diagnostics=message-incident/1` require a
+replayable trace for an ambiguous message. Replay checks the interrupted
+turn, item linkage, partial text, feasible event timing and first violated
+rule. The trace begins just after turn acknowledgement and ends at rejection.
+Contiguous accepted deltas for the same item occupy one frame. A completion
+that reaches text validation carries a completion digest (null for empty
+text) only if its text is a string. Historical receipts without this
+instrument cannot establish the rejection branch. Never backfill them.
+A rejected message consumes its release and blocks dependent work. A new
+instrument requires independent requalification and separate authorization.

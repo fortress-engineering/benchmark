@@ -131,6 +131,13 @@ def normalized(total, prior, turn, model, tariff):
     return original, normalize(original, tariff)
 
 
+def message_key(value):
+    """Use opaque linkages, never arbitrary strings from an offending packet."""
+    if isinstance(value, str) and value:
+        return identity(value.encode("utf8", "surrogatepass"))
+    return None
+
+
 class Codex:
     def __init__(self, model, effort, tariff):
         self.service_pin = os.environ.get("BENCHMARK_SERVICE")
@@ -419,6 +426,20 @@ class Codex:
         text = message = total = None
         started = False
         self.partial = []
+        origin = time.monotonic_ns()
+        frames = []
+
+        def reject(reason):
+            # Preserve only public message framing, never an entire provider event.
+            self.meta["message_incident"] = dict(
+                schema="message-incident/1",
+                turn=turn,
+                reason=reason,
+                frames=frames,
+                partial=message_key("".join(self.partial)),
+            )
+            raise ProviderError("ambiguous message")
+
         while True:
             r = self.receive(deadline)
             if "id" in r:
@@ -452,18 +473,53 @@ class Codex:
                         raise ProviderError("unregistered activity")
                     continue
                 item = params.get("itemId") if delta else params["item"].get("id")
+                kind = (
+                    "delta"
+                    if delta
+                    else ("start" if method == "item/started" else "complete")
+                )
                 if (
-                    not isinstance(item, str)
-                    or not item
-                    or item in self.seen_items
-                    or (message and message != item)
-                    or text is not None
+                    delta
+                    and frames
+                    and frames[-1]["kind"] == "delta"
+                    and message == item
+                    and item
+                    and text is None
                 ):
-                    raise ProviderError("ambiguous message")
+                    frames[-1]["count"] += 1
+                    frames[-1]["end_ns"] = time.monotonic_ns() - origin
+                else:
+                    stamp = time.monotonic_ns() - origin
+                    frame = dict(
+                        kind=kind,
+                        key=message_key(item),
+                        ns=stamp,
+                        end_ns=stamp,
+                        count=1,
+                    )
+                    if not delta:
+                        phase = params["item"].get("phase")
+                        frame["phase"] = (
+                            phase
+                            if phase
+                            in ("commentary", "partial_answer", "final_answer", None)
+                            else "other"
+                        )
+                    frames.append(frame)
+                if not isinstance(item, str) or not item:
+                    reject("invalid_id")
+                if item in self.seen_items:
+                    reject("reused_id")
+                if message and message != item:
+                    reject("different_id")
+                if text is not None:
+                    reject("after_completion")
                 message = item
                 if method == "item/started":
-                    if started or self.partial:
-                        raise ProviderError("ambiguous message")
+                    if started:
+                        reject("duplicate_start")
+                    if self.partial:
+                        reject("late_start")
                     started = True
                 elif delta:
                     if not isinstance(params.get("delta"), str) or not params["delta"]:
@@ -473,10 +529,11 @@ class Codex:
                     self.partial.append(params["delta"])
                 else:
                     text = params["item"].get("text")
-                    if not isinstance(text, str) or (
-                        self.partial and "".join(self.partial) != text
-                    ):
-                        raise ProviderError("ambiguous message")
+                    if not isinstance(text, str):
+                        reject("invalid_text")
+                    frame["completion"] = message_key(text)
+                    if self.partial and "".join(self.partial) != text:
+                        reject("text_mismatch")
             if method == "turn/completed":
                 if params["turn"]["status"] != "completed" or text is None:
                     raise ProviderError("incomplete turn")

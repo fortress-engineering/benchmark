@@ -44,6 +44,7 @@ def conditions():
     return dict(
         amendment="observable-service/1",
         capacity_confirmation="direct-recheck/1",
+        message_diagnostics="message-incident/1",
         service_identity=check_id(os.environ.get("BENCHMARK_SERVICE")),
         subscription="shared-included",
         model=MODEL,

@@ -2,6 +2,7 @@
 
 from campaigns.archive import canonical, check_id, fingerprint, identity
 from execution.subscription import (
+    message_key,
     normalized,
     guard,
     ProviderError,
@@ -248,6 +249,126 @@ def _turns(raw, reg, limit):
     return steps, native_interruption
 
 
+def _message_incident(raw, conditions):
+    """Reconstruct the first failed framing rule from the minimal public trace."""
+    meta = raw["metadata"]
+    version = conditions.get("message_diagnostics")
+    if version is None or meta.get("failure") != "ambiguous message":
+        require("message_incident" not in meta, "unexpected message incident")
+        return
+    trace = meta["message_incident"]
+    require(
+        version == trace["schema"] == "message-incident/1"
+        and set(trace) == {"schema", "turn", "reason", "frames", "partial"}
+        and raw["invalid"] == "ProviderError"
+        and raw["incomplete"] is True
+        and raw["status"] == "invalid"
+        and "withheld" not in meta,
+        "invalid message incident",
+    )
+    events = raw["events"]
+    interrupted = events[-3]
+    visible = events[-4] if events[-4]["event"] == "first_visible" else None
+    ack = events[-5] if visible else events[-4]
+    partial = raw["partial_response"]
+    frames = trace["frames"]
+    require(
+        interrupted["event"] == "interrupted"
+        and ack["event"] == "request_accepted"
+        and trace["turn"] == ack["turn"]
+        and isinstance(partial, str)
+        and trace["partial"] == message_key(partial)
+        and isinstance(frames, list)
+        and 1 <= len(frames) <= 4,
+        "message incident binding",
+    )
+    previous = {message_key(row["item"]) for row in raw["raw_usage"]}
+    current = None
+    started = streamed = completed = False
+    earliest_origin = ack["ns"]
+    last = 0
+    for index, frame in enumerate(frames):
+        kind, key = frame["kind"], frame["key"]
+        expected = {"kind", "key", "ns", "end_ns", "count"}
+        require(
+            kind in ("start", "delta", "complete")
+            and (key is None or check_id(key))
+            and type(frame["ns"]) is type(frame["end_ns"]) is int
+            and last <= frame["ns"] <= frame["end_ns"] <= interrupted["ns"] - ack["ns"]
+            and type(frame["count"]) is int
+            and frame["count"] >= 1,
+            "message incident frame",
+        )
+        last = frame["end_ns"]
+        if kind != "delta":
+            expected.add("phase")
+            require(
+                frame["phase"]
+                in ("commentary", "partial_answer", "final_answer", None, "other"),
+                "message phase",
+            )
+        reason = None
+        if key is None:
+            reason = "invalid_id"
+        elif key in previous:
+            reason = "reused_id"
+        elif current and key != current:
+            reason = "different_id"
+        elif completed:
+            reason = "after_completion"
+        elif kind == "start":
+            if started:
+                reason = "duplicate_start"
+            elif streamed:
+                reason = "late_start"
+            started = True
+        elif kind == "delta":
+            require(
+                not streamed
+                and visible
+                and key == message_key(visible["item"])
+                and frame["count"] <= len(partial)
+                and frame["ns"] <= visible["ns"] - ack["ns"],
+                "message stream",
+            )
+            # Trace times start after acknowledgement. Visibility is recorded
+            # between the first accepted delta and the next message frame.
+            following = (
+                frame["end_ns"] if frame["count"] > 1 else frames[index + 1]["ns"]
+            )
+            earliest_origin = max(earliest_origin, visible["ns"] - following)
+            streamed = True
+        else:
+            if "completion" not in frame:
+                reason = "invalid_text"
+            else:
+                expected.add("completion")
+                value = frame["completion"]
+                require(value is None or check_id(value), "message completion")
+                if streamed and trace["partial"] != value:
+                    reason = "text_mismatch"
+                completed = True
+        require(
+            set(frame) == expected
+            and (
+                frame["count"] == 1
+                and frame["end_ns"] == frame["ns"]
+                or kind == "delta"
+                and not reason
+                and frame["count"] > 1
+            ),
+            "message frame shape",
+        )
+        require(
+            (reason is not None) == (index == len(frames) - 1)
+            and (not reason or reason == trace["reason"]),
+            "message rejection",
+        )
+        current = key
+    require(streamed == bool(visible) == bool(partial), "message visibility")
+    require(earliest_origin + last <= interrupted["ns"], "message timing")
+
+
 def verify(db, digest):
     try:
         return _verify(db, digest)
@@ -425,6 +546,8 @@ def _verify(db, digest):
     subs = raw["submissions"]
     limit = cfg["minutes"] * 60 * 10**9
     boundaries, native_interruption = _turns(raw, reg, limit)
+    if reg:
+        _message_incident(raw, reg["conditions"])
     if native_interruption:
         boundaries.append(len(events) - 2)
     _processes(db, raw)

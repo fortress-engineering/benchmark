@@ -1270,7 +1270,7 @@ class Releases(unittest.TestCase):
         self.assertTrue(report["blocked"])
         self.assertIsNone(report["chains"]["maintenance"]["unconditional"])
 
-    def exercise_confirmation(self, allowed):
+    def exercise_confirmation(self, allowed, ambiguous=False):
         """Run the real turn loop against a local, event-driven transport."""
         from measurements.interference import assess
         from .release import approved
@@ -1328,6 +1328,12 @@ class Releases(unittest.TestCase):
                         )
 
                     event("item/agentMessage/delta", itemId=item, delta=text)
+                    if ambiguous:
+                        event(
+                            "item/completed",
+                            item=dict(type="agentMessage", id=item, text=text + " "),
+                        )
+                        return
                     put(
                         method="account/rateLimits/updated",
                         params=dict(rateLimits=dict(limits, spendControlReached=None)),
@@ -1357,6 +1363,19 @@ class Releases(unittest.TestCase):
             outcome = dispatch(db, reading)
         self.assertEqual(outcome, verify(db, fingerprint(outcome)))
         raw = db.load(outcome["receipt"], "trial-session/1")
+        if ambiguous:
+            self.assertFalse(outcome["valid"])
+            self.assertEqual(
+                raw["metadata"]["message_incident"]["reason"], "text_mismatch"
+            )
+            self.assertEqual(assess(raw, outcome)["recommendation"], "pause")
+            self.assertEqual(calls.count("turn/start"), 1)
+            self.assertFalse(raw["tools"] or raw["submissions"] or raw["usage"])
+            with self.assertRaisesRegex(ValueError, "already dispatched"):
+                approved(db, reading, None)
+            with self.assertRaises((ValueError, FileNotFoundError)):
+                approved(db, editing, None)
+            return
         self.assertIs(outcome["valid"], allowed)
         self.assertEqual(
             assess(raw, outcome)["recommendation"], "continue" if allowed else "pause"
@@ -1383,3 +1402,105 @@ class Releases(unittest.TestCase):
 
     def test_denied_turn_preserves_hold(self):
         self.exercise_confirmation(False)
+
+    def test_ambiguous_message_preserves_hold(self):
+        self.exercise_confirmation(True, ambiguous=True)
+
+
+class MessageFraming(unittest.TestCase):
+    def test_rejections(self):
+        from copy import deepcopy
+        from .verify import _message_incident
+
+        conditions = dict(message_diagnostics="message-incident/1")
+
+        def packet(kind, key="id", value="x"):
+            if kind == "delta":
+                return "item/agentMessage/delta", dict(itemId=key, delta=value)
+            return "item/" + kind, dict(
+                item=dict(
+                    type="agentMessage", id=key, text=value, phase="untrusted-input"
+                )
+            )
+
+        start = packet("started")
+        delta = packet("delta")
+        complete = packet("completed")
+        for reason, sequence in {
+            "invalid_id": [packet("started", None)],
+            "reused_id": [packet("delta", "prior")],
+            "different_id": [delta, packet("started", "untrusted-input")],
+            "after_completion": [start, delta, complete, delta],
+            "duplicate_start": [start, delta, start],
+            "late_start": [delta, start],
+            "invalid_text": [delta, packet("completed", value=42)],
+            "text_mismatch": [
+                start,
+                delta,
+                delta,
+                packet("completed", value="untrusted-input"),
+            ],
+        }.items():
+            with self.subTest(reason=reason):
+                agent = _Subscription("gpt-6.3-astra", "low", None)
+                agent.meta["thread"] = "fixture"
+                agent.seen_items.add("prior")
+                agent.rpc = lambda *args: {"turn": {"id": "turn"}}
+                agent.check = lambda deadline: 0
+                agent.service_check = lambda deadline: None
+                agent.mark = lambda *args, **kwargs: None
+                for method, params in sequence:
+                    agent.events.put(
+                        json.dumps(
+                            dict(
+                                method=method,
+                                params=dict(
+                                    threadId="fixture", turnId="turn", **params
+                                ),
+                            )
+                        )
+                    )
+                with self.assertRaisesRegex(ProviderError, "ambiguous message"):
+                    agent.next([dict(content="offline")], None, 2)
+                self.assertFalse(agent.requests)
+                trace = agent.meta["message_incident"]
+                self.assertEqual(trace["reason"], reason)
+                self.assertNotIn("untrusted-input", json.dumps(trace))
+                events = [dict(event="request_accepted", turn="turn", ns=0)]
+                if agent.partial:
+                    events.append(dict(event="first_visible", item="id", ns=10**10))
+                events.extend([dict(event="interrupted", ns=10**11), {}, {}])
+                raw = dict(
+                    metadata=dict(failure="ambiguous message", message_incident=trace),
+                    events=events,
+                    partial_response="".join(agent.partial),
+                    invalid="ProviderError",
+                    incomplete=True,
+                    status="invalid",
+                    raw_usage=[dict(item="prior")],
+                )
+                _message_incident(raw, conditions)
+                if reason == "after_completion":
+                    bad = deepcopy(raw)
+                    bad["metadata"]["message_incident"]["frames"][-1].update(
+                        ns=10**11, end_ns=10**11
+                    )
+                    with self.assertRaisesRegex(ValueError, "message timing"):
+                        _message_incident(bad, conditions)
+                with self.assertRaises(ValueError):
+                    _message_incident(raw, {})
+                for field, value in [
+                    ("turn", "other"),
+                    ("partial", "bad"),
+                    ("reason", "other"),
+                    ("frames", []),
+                    ("raw", "secret"),
+                ]:
+                    tamper = deepcopy(raw)
+                    tamper["metadata"]["message_incident"][field] = value
+                    with self.assertRaises(ValueError):
+                        _message_incident(tamper, conditions)
+                del raw["metadata"]["message_incident"]
+                _message_incident(raw, {})
+                with self.assertRaises((KeyError, ValueError)):
+                    _message_incident(raw, conditions)

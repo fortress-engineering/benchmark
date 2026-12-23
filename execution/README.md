@@ -103,3 +103,12 @@ primed and unprimed commands requires requalification. Do not reuse writable
 state or subject-specific compilations across commands. Run the positive
 and adverse controls with the actual image and complete exported trees.
 Use `TRIALS_DOCKER=1` to include the disposable worker integration test.
+
+The `message-incident/1` instrument records which existing ambiguity check
+stopped a turn. Invalid, reused or conflicting item identities, events after
+completion, duplicate or late starts, invalid completion text and disagreement
+with streamed text still stop delivery. Phase labels never select an answer.
+The additional trace keeps only message frame types, allowlisted phases,
+opaque item and text digests, relative nanoseconds and grouped delta counts.
+It excludes raw packets and reasoning content. The existing partial response
+remains private. Timing describes controller observations, not model effort.
