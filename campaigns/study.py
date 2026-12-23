@@ -1,5 +1,6 @@
 """Study-level custody. The operator orders releases and supplies external consent."""
 
+from campaigns.replica import validated, validation
 from campaigns.archive import check_id, fingerprint
 from campaigns.population import CONTROL_INTERVAL, plan
 from measurements.interference import assess
@@ -21,7 +22,10 @@ def source_key(row):
 def scope(db, study):
     design = db.load(study, "balanced-design/1")
     mirrored(db, study)
-    require(fingerprint(plan(design["seed"])) == study, "allocation drift")
+    require(
+        fingerprint(plan(design["seed"], validation="validation" in design)) == study,
+        "allocation drift",
+    )
     return design["order"]
 
 
@@ -176,12 +180,10 @@ def nominate(db, study, slots, operator, reviewer, tariff=None):
     order = scope(db, study)
     require(slots and [r["id"] for r in order if r["id"] in slots] == slots, "order")
     require(len({slot.split("/")[0] for slot in slots}) == 1, "mixed stages")
-    configs = []
-    truths = []
-    for slot in slots:
-        cfg, truth = realize(db, study, slot)
-        configs.append(cfg)
-        truths.append(db.save(truth))
+    with validation(db):
+        items = [realize(db, study, slot) for slot in slots]
+    configs = [cfg for cfg, _ in items]
+    truths = [db.save(truth) for _, truth in items]
     return register(
         db,
         configs,
@@ -426,20 +428,27 @@ def _before_pair(db, study, offset):
     return _prefix(db, study, order, offset)
 
 
+@validated
 def control_context(db, study, offset):
     """Additional neutral-pair/1 fields to freeze before a scheduled or incident pair."""
     return _before_pair(db, study, offset).context(offset)
 
 
+@validated
 def control_eligible(db, reg):
     """Before either periodic neutral start, require the reviewed prospective binding."""
     pair = db.load(reg["study"], "neutral-pair/1")
     study, offset = pair["study"], pair["offset"]
+    require(
+        db.load(study, "balanced-design/1").get("validation") == "guarded-replay/1",
+        "prior control series is replay only",
+    )
     history = _before_pair(db, study, offset)
     _, registration, _, _ = history.pair(offset)
     require(registration == fingerprint(reg), "wrong control registration")
 
 
+@validated
 def reconcile(db, study, stage, monitor=False):
     """Rebuild each earlier decision and the exact evidence for this close."""
     require(
@@ -461,6 +470,7 @@ def checkpoint(db, study, stage, monitor=False):
     return _advance(db, reconcile(db, study, stage, monitor))
 
 
+@validated
 def eligible(db, authority):
     """Authorize ordering only. Never infer operator consent from a checkpoint."""
     config, reg, position = released(db, authority)

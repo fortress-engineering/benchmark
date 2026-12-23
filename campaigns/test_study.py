@@ -6,7 +6,7 @@ import json
 import unittest
 from unittest.mock import patch
 from campaigns.archive import Archive, fingerprint
-from campaigns.replica import Replicated
+from campaigns.replica import Replicated, validation
 from campaigns.population import ARMS, plan
 from campaigns.study import (
     scope,
@@ -254,6 +254,121 @@ class Schedule(unittest.TestCase):
         db.replica.pin("correction", review["comparison"], self.subject)
         with self.assertRaisesRegex(ValueError, "withdrawn"):
             eligible(db, b)
+
+    def test_differential_prefix(self):
+        from campaigns.study import scope
+
+        old = plan("2" * 64, validation=False)
+        self.assertNotEqual(fingerprint(old), self.study)
+        self.assertEqual(scope(self.db, self.db.save(old)), self.rows)
+        a, b = self.positions()
+        self.pair()
+        self.assertTrue(self.play(a, judge)["accepted"])
+        direct = eligible.__wrapped__(self.db, b)
+        self.assertEqual(eligible(self.db, b), direct)
+        self.assertIsNone(self.db.window())
+        self.assertIsNone(self.db.replica.window())
+        key = next(iter(self.db.snapshot(self.subject).values()))
+        path = self.db.replica.path(key)
+        path.write_bytes(b"corrupt")
+        for call in (eligible, eligible.__wrapped__):
+            with self.assertRaisesRegex(ValueError, "content mismatch"):
+                call(self.db, b)
+
+    def test_old_opening_is_replay_only(self):
+        self.study = self.db.save(plan("2" * 64, validation=False))
+        with self.assertRaisesRegex(ValueError, "prior control series"):
+            self.pair()
+
+    def test_read_only(self):
+        import os
+
+        if os.name != "nt":
+            self.skipTest("Windows lease")
+        db = self.db
+        expected = db.snapshot(self.subject)
+        with validation(db):
+            db.window().limit = 8
+            db.snapshot(self.subject).clear()
+            self.assertLessEqual(db.window().buffered, 8)
+            with validation(db):
+                self.assertEqual(db.snapshot(self.subject), expected)
+                with self.assertRaisesRegex(ValueError, "write during verification"):
+                    db.put(b"unexpected")
+                with self.assertRaisesRegex(ValueError, "dispatch within validation"):
+                    dispatch(db, self.subject)
+        self.assertIsNone(db.window())
+        self.assertIsNone(db.replica.window())
+
+    def test_parallel_scopes(self):
+        import os
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        if os.name != "nt":
+            self.skipTest("Windows lease")
+        db = self.db
+        barrier = Barrier(2, timeout=10)
+
+        def independent():
+            barrier.wait()
+            with validation(db):
+                self.fail("overlap")
+
+        with ThreadPoolExecutor(1) as pool, validation(db):
+            before = db.window()
+            job = pool.submit(independent)
+            barrier.wait()
+            with self.assertRaisesRegex(ValueError, "concurrent verification"):
+                job.result(timeout=10)
+            self.assertIs(db.window(), before)
+
+    def test_withdrawal_during_scope(self):
+        import os
+        from trials.release import active
+
+        if os.name != "nt":
+            self.skipTest("Windows lease")
+        db = self.db
+        for store in (db, db.replica, db, db.replica):
+            key = db.put(
+                (
+                    str(store.root) + str((store.root / "refs" / "correction").exists())
+                ).encode()
+            )
+            with self.assertRaisesRegex(ValueError, "archive changed"):
+                with validation(db):
+                    active(db, key)
+                    # A foreign writer need not use our hard-link installer.
+                    directory = store.root / "refs" / "correction"
+                    directory.mkdir(parents=True, exist_ok=True)
+                    with (directory / key).open("xb") as stream:
+                        stream.write(self.subject.encode("ascii"))
+                    active(db, key)
+            self.assertIsNone(store.window())
+            with self.assertRaisesRegex(ValueError, "withdrawn"):
+                with validation(db):
+                    active(db, key)
+
+    def test_late_blocked_enrollment(self):
+        import os
+        from campaigns.study import _History
+
+        if os.name != "nt":
+            self.skipTest("Windows lease")
+        db = self.db
+        history = _History(db, self.study)
+        row = next(slot for slot in self.rows if slot["after"])
+        with patch("campaigns.study.disposition", return_value=None):
+            with self.assertRaisesRegex(ValueError, "archive changed"):
+                with validation(db):
+                    history.position(row)
+                    Archive(db.replica.root).pin(
+                        "plan", fingerprint([self.study, row["id"]]), self.subject
+                    )
+            with self.assertRaisesRegex(ValueError, "ineligible enrollment"):
+                with validation(db):
+                    history.position(row)
 
     def test_correctness(self):
         a, _ = self.positions()

@@ -76,6 +76,31 @@ The final study close requires the trailing pair. The closure keeps
 cumulative `controls` by decimal offset and `incidents` by position ID as
 separate maps of review digests. Only scored positions appear in `sources`.
 
+## Historical replay during release
+
+New designs add `validation` with value `guarded-replay/1`. To recover a
+previous allocation use `plan(seed, validation=False)` here or
+`plan(seed)` at its original revision. A new controller requires a separate design and new qualification.
+An administrative change before the first scored position must preserve
+the existing seed and every scheduled position. Retain all earlier
+nomination, control and incident records. Never transfer a release.
+
+A Windows replay acquires separate read-only leases on both archives.
+Each lease verifies the actual file handle and holds it against writes and
+deletion. A recursive change notification on each root invalidates the
+read on observed changes, including new withdrawal records. Linked archive
+entries, sharing failures and monitor errors stop validation. Reserve both
+local volumes for a single custodian. This is a consistency check on a
+trusted host, with no protection against a privileged host operator.
+
+The verifier hashes each referenced object on each required volume before
+reusing bytes within that call. It rechecks the ordered history, eligibility,
+relationships, session records and decisions. It discards both views before
+a claim, on failure and between independent cell reconciliations. No replay
+state enters timed work, participant tools, grading or a later start.
+Other systems use direct reads. The physical release environment still
+requires the registered Windows host and two distinct disks.
+
 ## Decision points
 
 1. Perform a complete onboarding block as an interface test. Stop on interface

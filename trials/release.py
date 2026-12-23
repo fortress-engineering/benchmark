@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 
 from campaigns.archive import canonical, check_id, fingerprint, identity
-from campaigns.replica import Replicated
+from campaigns.replica import Replicated, validation
 from execution.subscription import client_id
 from execution.sandbox import IMAGE
 
@@ -26,6 +26,7 @@ def conditions():
     ]
     paths += [
         "campaigns/archive.py",
+        "campaigns/guard.py",
         "campaigns/population.py",
         "campaigns/replica.py",
         "execution/provider.py",
@@ -42,6 +43,7 @@ def conditions():
         "campaigns/judge.py",
     ]
     return dict(
+        validation="guarded-replay/1",
         amendment="observable-service/1",
         capacity_confirmation="direct-recheck/1",
         message_diagnostics="message-incident/1",
@@ -82,8 +84,19 @@ def configuration(
         ),
         "hidden exposure",
     )
-    sizes = {k: db.path(k).stat().st_size for k in set(files.values())}
-    limits = check_tree(files, sizes, reserve=True)
+    window = db.window()
+    if window is None:
+        sizes = {k: db.path(k).stat().st_size for k in set(files.values())}
+        limits = check_tree(files, sizes, reserve=True)
+        targets = modules(files)
+    else:
+        if source not in window.trees:
+            window.trees[source] = (
+                check_tree(files, window.sizes, reserve=True),
+                modules(files),
+            )
+        limits = window.trees[source][0].copy()
+        targets = {k: v.copy() for k, v in window.trees[source][1].items()}
     return dict(
         schema="trial-config/1",
         source=source,
@@ -92,7 +105,7 @@ def configuration(
         readonly=readonly,
         hidden=hidden,
         limits=limits,
-        modules=modules(files),
+        modules=targets,
         predecessor=check_id(predecessor) if predecessor is not None else None,
     )
 
@@ -114,8 +127,21 @@ def verify_config(db, config):
 def active(db, key):
     check_id(key)
     for store in (db, db.replica):
-        path = store.confined(store.root / "refs" / "correction" / key)
+        window = store.window()
+        if window is not None and (window.no_corrections or key in window.active):
+            continue
+        directory = store.root / "refs" / "correction"
+        if window is not None and not window.active:
+            try:
+                store.confined(directory).stat()
+            except FileNotFoundError:
+                # The subtree watcher rejects creation before the scope closes.
+                window.no_corrections = True
+                continue
+        path = store.confined(directory / key)
         require(not path.exists() and not path.is_symlink(), "withdrawn")
+        if window is not None:
+            window.active.add(key)
 
 
 def mirrored(db, key, *, allow_empty=False):
@@ -136,11 +162,16 @@ def pinned(db, space, key):
 
 
 def snapshot_evidence(db, source):
+    window = db.window()
+    if window is not None and check_id(source) in window.snapshots:
+        return
     mirrored(db, source)
     files = db.snapshot(source)
     db.replica.snapshot(source)
     for key in set(files.values()):
         active(db, key)
+    if window is not None:
+        window.snapshots.add(source)
 
 
 def card_review(db, authority, result):
@@ -216,6 +247,14 @@ def registration_record(
             all(not c["predecessor"] for c in configs), "neutral must be independent"
         )
         require(slots is None and truths is None, "neutral cannot enroll")
+        if not frozen:
+            pair = db.load(study, "neutral-pair/1")
+            if "study" in pair:
+                require(
+                    db.load(pair["study"], "balanced-design/1").get("validation")
+                    == "guarded-replay/1",
+                    "prior control series is replay only",
+                )
     else:
         require(
             isinstance(slots, list)
@@ -224,6 +263,12 @@ def registration_record(
             and all(check_id(key) for key in truths),
             "scored roster and truth required",
         )
+        if not frozen:
+            require(
+                db.load(study, "balanced-design/1").get("validation")
+                == "guarded-replay/1",
+                "prior study is replay only",
+            )
         require(set(slots) <= roster(db, study).keys(), "unplanned slot")
     return dict(
         schema="trial-registration/1",
@@ -256,8 +301,10 @@ def register(
     record = registration_record(
         db, configs, study, operator, reviewer, neutral, tariff, slots, truths
     )
-    for config in configs:
-        db.save(verify_config(db, config))
+    with validation(db):
+        verified = [verify_config(db, config) for config in configs]
+    for config in verified:
+        db.save(config)
     key = db.save(record)
     if neutral:
         db.pin("registration", study, key)

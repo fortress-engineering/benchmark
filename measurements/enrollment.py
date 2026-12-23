@@ -1,7 +1,7 @@
 """Reconcile the sealed design and stage closure against live receipt pins."""
 
 from campaigns.archive import fingerprint
-from campaigns.replica import Replicated
+from campaigns.replica import Replicated, validated
 from trials import verify
 from trials.grading import roster
 from trials.release import card_review, mirrored, pinned
@@ -42,6 +42,7 @@ def _lookup(db, namespace, key):
     return None
 
 
+@validated
 def reconcile(db, plan, spec):
     """Missing positions block estimation. Unavailable children stay in chain totals."""
     require(type(db) is Replicated, "replicated scored evidence required")

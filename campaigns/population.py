@@ -84,7 +84,7 @@ def schedule(seed):
                     yield slot(stage, task, scale, labels[j])
 
 
-def plan(seed):
+def plan(seed, *, validation=True):
     rows = list(schedule(seed))
     bounds = {}
     for stage in "ABDC":
@@ -94,6 +94,7 @@ def plan(seed):
         )
     return dict(
         schema="balanced-design/1",
+        **({"validation": "guarded-replay/1"} if validation else {}),
         seed=seed,
         order=rows,
         bounds=bounds,

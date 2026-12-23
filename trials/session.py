@@ -618,6 +618,7 @@ def rehearse(db, config, actions, evaluate=None):
 def dispatch(db, authority, evaluate=None):
     """Pass only an explicitly approved, independently retained release digest."""
     require(authority, "approved release digest required")
+    require(db.window() is None, "cannot dispatch within validation")
     record = db.load(authority, "trial-release/1")
     if record["slot"] is not None:
         from campaigns.study import eligible
