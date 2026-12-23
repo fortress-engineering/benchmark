@@ -139,6 +139,9 @@ def message_key(value):
 
 
 class Codex:
+    # Only a versioned controller may enable explicit public phase handling.
+    phased = False
+
     def __init__(self, model, effort, tariff):
         self.service_pin = os.environ.get("BENCHMARK_SERVICE")
         self.model, self.effort, self.tariff = model, effort, tariff
@@ -428,6 +431,16 @@ class Codex:
         self.partial = []
         origin = time.monotonic_ns()
         frames = []
+        phase = prefix = None
+
+        def phase_error(reason):
+            self.meta["phase_error"] = dict(
+                turn=turn,
+                reason=reason,
+                frames=frames,
+                completion=text if isinstance(text, str) else None,
+            )
+            raise ProviderError("message phase conflict")
 
         def reject(reason):
             # Preserve only public message framing, never an entire provider event.
@@ -478,6 +491,42 @@ class Codex:
                     if delta
                     else ("start" if method == "item/started" else "complete")
                 )
+                label = None if delta else params["item"].get("phase")
+                if (
+                    self.phased
+                    and kind == "start"
+                    and label == "final_answer"
+                    and phase == "commentary"
+                    and text is not None
+                    and prefix is None
+                    and isinstance(item, str)
+                    and item
+                    and item != message
+                    and item not in self.seen_items
+                ):
+                    # Commentary never drives an action. Keep its public evidence
+                    # and the original first-visible timestamp across the handoff.
+                    prefix = dict(item=message, text=text, frames=frames, terminal=item)
+                    self.meta.setdefault("commentary", {})[turn] = prefix
+                    self.seen_items.add(message)
+                    frames = []
+                    prefix["answer"] = frames
+                    self.partial = []
+                    started = False
+                    text = message = phase = None
+                if (
+                    delta
+                    and isinstance(item, str)
+                    and item
+                    and item not in self.seen_items
+                    and (message is None or message == item)
+                    and text is None
+                    and (
+                        not isinstance(params.get("delta"), str) or not params["delta"]
+                    )
+                ):
+                    # Nontext packets never join the accepted delta timing group.
+                    raise ProviderError("unexpected text event")
                 if (
                     delta
                     and frames
@@ -498,10 +547,9 @@ class Codex:
                         count=1,
                     )
                     if not delta:
-                        phase = params["item"].get("phase")
                         frame["phase"] = (
-                            phase
-                            if phase
+                            label
+                            if label
                             in ("commentary", "partial_answer", "final_answer", None)
                             else "other"
                         )
@@ -520,11 +568,13 @@ class Codex:
                         reject("duplicate_start")
                     if self.partial:
                         reject("late_start")
+                    if self.phased:
+                        if label not in (None, "commentary", "final_answer"):
+                            phase_error("unsupported_phase")
+                        phase = label
                     started = True
                 elif delta:
-                    if not isinstance(params.get("delta"), str) or not params["delta"]:
-                        raise ProviderError("unexpected text event")
-                    if not self.partial:
+                    if not self.partial and not prefix:
                         self.visible(turn, item)
                     self.partial.append(params["delta"])
                 else:
@@ -534,23 +584,41 @@ class Codex:
                     frame["completion"] = message_key(text)
                     if self.partial and "".join(self.partial) != text:
                         reject("text_mismatch")
+                    if self.phased:
+                        if label not in (None, "commentary", "final_answer"):
+                            phase_error("unsupported_phase")
+                        if started and label != phase:
+                            phase_error("phase_changed")
+                        if label == "commentary" and (not started or not self.partial):
+                            phase_error("unbound_commentary")
+                        if prefix:
+                            if label != "final_answer" or not self.partial:
+                                phase_error("unbound_terminal")
+                            if not self.agree(prefix["text"], text):
+                                phase_error("different_actions")
             if method == "turn/completed":
                 if params["turn"]["status"] != "completed" or text is None:
                     raise ProviderError("incomplete turn")
+                if self.phased and phase == "commentary":
+                    phase_error("missing_terminal")
                 break
         if not total or total == self.last:
             raise ProviderError("missing turn usage")
         try:
             self.before_delivery(turn, deadline)
+            original, row = normalized(total, self.last, turn, self.model, self.tariff)
+            if self.phased:
+                self.validate_usage(total, row)
         except Exception:
             self.meta["withheld"] = dict(
                 turn=turn, total=total, item=message, text=text
             )
             raise
-        original, row = normalized(total, self.last, turn, self.model, self.tariff)
         if total.get("inputTokens", 0) - self.last.get("inputTokens", 0) > 272000:
             self.meta["outside_tariff"] = True
         original.update(thread=thread, item=message, action=identity(text.encode()))
+        if prefix:
+            original["echo"] = identity(canonical(prefix))
         self.seen_items.add(message)
         self.partial = []
         self.last = total

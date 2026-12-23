@@ -1270,7 +1270,7 @@ class Releases(unittest.TestCase):
         self.assertTrue(report["blocked"])
         self.assertIsNone(report["chains"]["maintenance"]["unconditional"])
 
-    def exercise_confirmation(self, allowed, ambiguous=False):
+    def exercise_confirmation(self, allowed, ambiguous=False, phases=None):
         """Run the real turn loop against a local, event-driven transport."""
         from measurements.interference import assess
         from .release import approved
@@ -1327,7 +1327,62 @@ class Releases(unittest.TestCase):
                             params=dict(threadId="fixture", turnId=turn, **values),
                         )
 
+                    if phases:
+                        commentary = dict(
+                            type="agentMessage", id="note-" + turn, phase="commentary"
+                        )
+                        note = (
+                            '{"action":"test"}'
+                            if phases == "different_actions"
+                            else text + " "
+                        )
+                        if phases == "reverse":
+                            commentary["phase"] = "final_answer"
+                        event("item/started", item=commentary)
+                        for fragment in (note[:4], note[4:]):
+                            event(
+                                "item/agentMessage/delta",
+                                itemId=commentary["id"],
+                                delta=fragment,
+                            )
+                        label = {"changed": "final_answer", "omitted": None}.get(
+                            phases, "commentary"
+                        )
+                        event(
+                            "item/completed",
+                            item=dict(commentary, text=note, phase=label),
+                        )
+                        if phases in ("changed", "omitted", "reverse"):
+                            return
+                        if phases == "missing_terminal":
+                            event(
+                                "turn/completed", turn=dict(id=turn, status="completed")
+                            )
+                            return
+                        event(
+                            "item/started",
+                            item=dict(
+                                type="agentMessage", id=item, phase="final_answer"
+                            ),
+                        )
+                    if phases == "empty_delta":
+                        event("item/agentMessage/delta", itemId=item, delta=False)
+                        return
+                    if phases == "unbound_terminal":
+                        event(
+                            "item/completed",
+                            item=dict(
+                                type="agentMessage",
+                                id=item,
+                                text=text,
+                                phase="final_answer",
+                            ),
+                        )
+                        return
                     event("item/agentMessage/delta", itemId=item, delta=text)
+                    if phases == "interrupted":
+                        put(id="unexpected")
+                        return
                     if ambiguous:
                         event(
                             "item/completed",
@@ -1340,8 +1395,21 @@ class Releases(unittest.TestCase):
                     )
                     event(
                         "item/completed",
-                        item=dict(type="agentMessage", id=item, text=text),
+                        item=dict(
+                            type="agentMessage",
+                            id=item,
+                            text=text,
+                            phase="final_answer" if phases else None,
+                        ),
                     )
+                    if phases == "extra_item":
+                        event(
+                            "item/started",
+                            item=dict(
+                                type="agentMessage", id="third", phase="final_answer"
+                            ),
+                        )
+                        return
                     event(
                         "thread/tokenUsage/updated",
                         tokenUsage=dict(
@@ -1363,6 +1431,113 @@ class Releases(unittest.TestCase):
             outcome = dispatch(db, reading)
         self.assertEqual(outcome, verify(db, fingerprint(outcome)))
         raw = db.load(outcome["receipt"], "trial-session/1")
+        if phases in ("extra_item", "empty_delta"):
+            self.assertFalse(outcome["valid"])
+            self.assertFalse(raw["tools"] or raw["usage"])
+            if phases == "extra_item":
+                self.assertEqual(
+                    raw["metadata"]["message_incident"]["reason"], "different_id"
+                )
+            else:
+                self.assertEqual(raw["metadata"]["failure"], "unexpected text event")
+                self.assertFalse(raw["partial_response"])
+            return
+        if phases == "interrupted":
+            self.assertFalse(outcome["valid"])
+            self.assertEqual(
+                [f["kind"] for f in raw["metadata"]["commentary"]["turn-1"]["answer"]],
+                ["start", "delta"],
+            )
+            self.assertTrue(raw["partial_response"])
+            self.assertFalse(raw["tools"] or raw["usage"])
+            return
+        if phases in ("changed", "omitted", "reverse"):
+            phases = "phase_changed"
+        if phases in (
+            "different_actions",
+            "missing_terminal",
+            "phase_changed",
+            "unbound_terminal",
+        ):
+            from .verify import _message_incident
+            from copy import deepcopy
+
+            for field, value in (
+                ("reason", "unexpected"),
+                ("completion", "tampered"),
+                ("frames", [{"x": 1}]),
+            ):
+                altered = deepcopy(raw)
+                altered["metadata"]["phase_error"][field] = value
+                with self.assertRaises((ValueError, KeyError)):
+                    _message_incident(altered, registration["conditions"])
+            if phases == "missing_terminal":
+                altered = deepcopy(raw)
+                altered["metadata"]["phase_error"]["reason"] = "different_actions"
+                with self.assertRaises(ValueError):
+                    _message_incident(altered, registration["conditions"])
+                meta = altered["metadata"]
+                failure = meta.pop("phase_error")
+                frames = failure["frames"]
+                from execution.subscription import message_key
+
+                frames.append(
+                    dict(
+                        kind="start",
+                        key=message_key("second"),
+                        phase="final_answer",
+                        ns=frames[-1]["ns"],
+                        end_ns=frames[-1]["ns"],
+                        count=1,
+                    )
+                )
+                meta.update(
+                    failure="ambiguous message",
+                    message_incident=dict(
+                        schema="message-incident/1",
+                        reason="different_id",
+                        turn=failure["turn"],
+                        frames=frames,
+                        partial=message_key(altered["partial_response"]),
+                    ),
+                )
+                _message_incident(
+                    altered, dict(message_diagnostics="message-incident/1")
+                )
+                with self.assertRaisesRegex(ValueError, "legal terminal handoff"):
+                    _message_incident(altered, registration["conditions"])
+            self.assertFalse(outcome["valid"])
+            self.assertEqual(raw["metadata"]["phase_error"]["reason"], phases)
+            self.assertFalse(raw["tools"] or raw["submissions"] or raw["usage"])
+            self.assertEqual(assess(raw, outcome)["recommendation"], "pause")
+            self.assertEqual(calls.count("turn/start"), 1)
+            with self.assertRaises((ValueError, FileNotFoundError)):
+                approved(db, editing, None)
+            return
+        if phases and allowed and not ambiguous:
+            from .verify import _turns
+            from copy import deepcopy
+
+            self.assertEqual(len(raw["metadata"]["commentary"]), 2)
+            self.assertEqual(len(raw["usage"]), 2)
+            self.assertEqual(
+                sum(e["event"] == "first_visible" for e in raw["events"]), 2
+            )
+            for part, value in [
+                ("item", "wrong"),
+                ("terminal", "wrong"),
+                ("text", "wrong"),
+                ("frames", []),
+                ("answer", []),
+            ]:
+                altered = deepcopy(raw)
+                altered["metadata"]["commentary"]["turn-1"][part] = value
+                with self.assertRaises(ValueError):
+                    _turns(altered, registration, 30 * 60 * 10**9)
+            altered = deepcopy(raw)
+            del altered["metadata"]["commentary"]
+            with self.assertRaises(ValueError):
+                _turns(altered, registration, 30 * 60 * 10**9)
         if ambiguous:
             self.assertFalse(outcome["valid"])
             self.assertEqual(
@@ -1406,8 +1581,83 @@ class Releases(unittest.TestCase):
     def test_ambiguous_message_preserves_hold(self):
         self.exercise_confirmation(True, ambiguous=True)
 
+    def test_echo_extra_item(self):
+        self.exercise_confirmation(True, phases="extra_item")
+
+    def test_echo_empty_delta(self):
+        self.exercise_confirmation(True, phases="empty_delta")
+
+    def test_echo_incomplete_terminal(self):
+        self.exercise_confirmation(True, phases="unbound_terminal")
+
+    def test_echo_interrupted_terminal(self):
+        self.exercise_confirmation(True, phases="interrupted")
+
+    def test_echo_changed(self):
+        self.exercise_confirmation(True, phases="changed")
+
+    def test_echo_omitted(self):
+        self.exercise_confirmation(True, phases="omitted")
+
+    def test_echo_reverse(self):
+        self.exercise_confirmation(True, phases="reverse")
+
+    def test_echo_delivers_once(self):
+        self.exercise_confirmation(True, phases="matched")
+
+    def test_echo_requires_affirmative_capacity(self):
+        self.exercise_confirmation(False, phases="matched")
+
+    def test_echo_disagreement_holds(self):
+        self.exercise_confirmation(True, phases="different_actions")
+
+    def test_echo_final_stream_disagreement_holds(self):
+        self.exercise_confirmation(True, ambiguous=True, phases="matched")
+
+    def test_commentary_alone_holds(self):
+        self.exercise_confirmation(True, phases="missing_terminal")
+
 
 class MessageFraming(unittest.TestCase):
+    def test_usage_validation(self):
+        from execution.subscription import normalized
+
+        for totals in (
+            {"invalid": 123},
+            dict(inputTokens=10, outputTokens=0),
+            dict(inputTokens=True, outputTokens=1),
+            dict(inputTokens=5, outputTokens=1, cachedInputTokens=6),
+            dict(inputTokens=1, outputTokens=1, reasoningOutputTokens=99),
+        ):
+            with self.assertRaises(ProviderError):
+                _Subscription.validate_usage(
+                    totals, normalized(totals, {}, "t", "model", None)[1]
+                )
+
+    def test_untrusted_phase_is_rejected_without_payload(self):
+        for phase in ("partial_answer", "untrusted-input"):
+            agent = _Subscription("gpt-6.3-astra", "low", None)
+            agent.meta["thread"] = "fixture"
+            agent.rpc = lambda *args: {"turn": {"id": "t"}}
+            agent.check = lambda deadline: 0
+            agent.service_check = lambda deadline: None
+            agent.events.put(
+                json.dumps(
+                    dict(
+                        method="item/started",
+                        params=dict(
+                            threadId="fixture",
+                            turnId="t",
+                            item=dict(type="agentMessage", id="i", phase=phase),
+                        ),
+                    )
+                )
+            )
+            with self.assertRaisesRegex(ProviderError, "message phase conflict"):
+                agent.next([dict(content="offline")], None, 2)
+            self.assertEqual(agent.meta["phase_error"]["reason"], "unsupported_phase")
+            self.assertNotIn("untrusted-input", json.dumps(agent.meta))
+
     def test_rejections(self):
         from copy import deepcopy
         from .verify import _message_incident
@@ -1418,9 +1668,7 @@ class MessageFraming(unittest.TestCase):
             if kind == "delta":
                 return "item/agentMessage/delta", dict(itemId=key, delta=value)
             return "item/" + kind, dict(
-                item=dict(
-                    type="agentMessage", id=key, text=value, phase="untrusted-input"
-                )
+                item=dict(type="agentMessage", id=key, text=value, phase="final_answer")
             )
 
         start = packet("started")

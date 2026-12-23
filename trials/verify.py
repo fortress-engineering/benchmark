@@ -100,6 +100,123 @@ def _processes(db, raw):
     require(cursor == len(processes), "orphan process")
 
 
+def _public_item(frames, item, phase, text, limit):
+    require(
+        isinstance(text, str)
+        and text
+        and isinstance(item, str)
+        and item
+        and isinstance(frames, list)
+        and len(frames) == 3,
+        "phased item",
+    )
+    last = 0
+    for f, kind in zip(frames, ("start", "delta", "complete")):
+        require(
+            f["kind"] == kind
+            and f["key"] == message_key(item)
+            and type(f["ns"]) is type(f["end_ns"]) is type(f["count"]) is int
+            and last <= f["ns"] <= f["end_ns"] <= limit
+            and 1 <= f["count"] <= len(text)
+            and (f["count"] > 1 or f["ns"] == f["end_ns"]),
+            "phased frame",
+        )
+        keys = {"kind", "key", "ns", "end_ns", "count"}
+        if kind != "delta":
+            keys.add("phase")
+            require(f["phase"] == phase and f["count"] == 1, "phase label")
+        if kind == "complete":
+            keys.add("completion")
+            require(f["completion"] == message_key(text), "completion drift")
+        require(set(f) == keys, "unexpected frame fields")
+        last = f["end_ns"]
+
+
+def _prefixes(raw, reg):
+    meta = raw["metadata"]
+    records = meta.get("commentary", {})
+    errors = meta.get("phase_error")
+    enabled = reg and reg["conditions"].get("terminal_action") == "matched-echo/1"
+    if not enabled:
+        require(
+            "commentary" not in meta and "phase_error" not in meta,
+            "unregistered phases",
+        )
+        return {}
+    require(
+        isinstance(records, dict) and ("commentary" not in meta or records),
+        "empty phase record",
+    )
+    require(
+        ("phase_error" in meta) == (meta.get("failure") == "message phase conflict"),
+        "phase failure",
+    )
+    if "phase_error" in meta:
+        end = raw["events"][-3]
+        require(
+            raw["invalid"] == "ProviderError"
+            and raw["incomplete"]
+            and end["event"] == "interrupted"
+            and errors["reason"]
+            in (
+                "unbound_commentary",
+                "phase_changed",
+                "unsupported_phase",
+                "missing_terminal",
+                "unbound_terminal",
+                "different_actions",
+            )
+            and set(errors) == {"turn", "reason", "frames", "completion"}
+            and isinstance(errors["frames"], list)
+            and 1 <= len(errors["frames"]) <= 3
+            and (errors["completion"] is None or isinstance(errors["completion"], str))
+            and errors["turn"]
+            == [e["turn"] for e in raw["events"] if e["event"] == "request_accepted"][
+                -1
+            ]
+            and errors["turn"] not in {r["request"] for r in raw["raw_usage"]},
+            "phase hold",
+        )
+    return records
+
+
+def _prefix(record, ack, visible, end, seen):
+    require(
+        set(record) == {"item", "text", "frames", "terminal", "answer"}
+        and isinstance(record["answer"], list)
+        and record["answer"]
+        and visible
+        and record["item"] == visible["item"]
+        and isinstance(record["terminal"], str)
+        and record["terminal"]
+        and record["terminal"] != record["item"]
+        and record["terminal"] not in seen,
+        "phase identity",
+    )
+    _public_item(
+        record["frames"], record["item"], "commentary", record["text"], end - ack["ns"]
+    )
+    delta = record["frames"][1]
+    following = delta["end_ns"] if delta["count"] > 1 else record["frames"][2]["ns"]
+    origin = max(ack["ns"], visible["ns"] - following)
+    require(
+        origin + delta["ns"] <= visible["ns"]
+        and origin + record["frames"][-1]["ns"] <= end,
+        "phase visibility",
+    )
+    seen.add(record["item"])
+    return origin
+
+
+def _terminal(record, text, elapsed):
+    _public_item(record["answer"], record["terminal"], "final_answer", text, elapsed)
+    require(
+        record["answer"][0]["ns"] >= record["frames"][-1]["ns"], "overlapping phases"
+    )
+    left = decode(record["text"])[1]
+    return left is not None and left == decode(text)[1]
+
+
 def _turns(raw, reg, limit):
     """Consume the event stream once, retaining boundaries of persisted steps."""
     events = raw["events"]
@@ -115,6 +232,7 @@ def _turns(raw, reg, limit):
     messages = raw["transcript"]
     usage = raw["usage"]
     original = raw["raw_usage"]
+    prefixes = _prefixes(raw, reg)
     require(len(usage) == len(original), "request count")
     i = 1
 
@@ -169,7 +287,62 @@ def _turns(raw, reg, limit):
                 and visible["item"] not in seen_items,
                 "visible identity",
             )
+        prefix = prefixes.get(turn) if live else None
+        if prefix is not None:
+            origin = _prefix(prefix, ack, visible, events[i]["ns"], seen_items)
         if not at("action"):
+            if prefix is not None:
+                require(raw["incomplete"], "phase without action")
+                failure = raw["metadata"].get("phase_error", {})
+                frames = prefix["answer"]
+                require(frames[0]["ns"] >= prefix["frames"][-1]["ns"], "phase overlap")
+                incident = raw["metadata"].get("message_incident") or failure
+                if incident:
+                    require(
+                        canonical(frames) == canonical(incident["frames"]),
+                        "terminal evidence mismatch",
+                    )
+                elif frames[-1]["kind"] == "complete":
+                    require(
+                        _terminal(
+                            prefix, raw["partial_response"], events[i]["ns"] - origin
+                        ),
+                        "terminal discrepancy",
+                    )
+                else:
+                    partial = raw["partial_response"]
+                    require(len(frames) == 1 + bool(partial), "partial terminal")
+                    for frame, kind in zip(frames, ("start", "delta")):
+                        require(
+                            frame["kind"] == kind
+                            and frame["key"] == message_key(prefix["terminal"])
+                            and type(frame["ns"])
+                            is type(frame["end_ns"])
+                            is type(frame["count"])
+                            is int
+                            and 0
+                            <= frame["ns"]
+                            <= frame["end_ns"]
+                            <= events[i]["ns"] - origin
+                            and (frame["count"] > 1 or frame["ns"] == frame["end_ns"]),
+                            "partial timing",
+                        )
+                    require(
+                        frames[0]["phase"] == "final_answer"
+                        and frames[0]["count"] == 1
+                        and set(frames[0])
+                        == {"kind", "key", "phase", "ns", "end_ns", "count"}
+                        and (
+                            not partial
+                            or (
+                                frames[1]["ns"] >= frames[0]["ns"]
+                                and 1 <= frames[1]["count"] <= len(partial)
+                                and set(frames[1])
+                                == {"kind", "key", "ns", "end_ns", "count"}
+                            )
+                        ),
+                        "partial frames",
+                    )
             break
         message = messages[2 + 2 * actions]
         text = message["content"]
@@ -177,7 +350,8 @@ def _turns(raw, reg, limit):
             message["role"] == "assistant" and isinstance(text, str), "step mismatch"
         )
         digest = identity(text.encode())
-        require(take("action")["digest"] == digest, "step mismatch")
+        action = take("action")
+        require(action["digest"] == digest, "step mismatch")
         if live:
             source = original[actions]
             item = source["item"]
@@ -185,7 +359,11 @@ def _turns(raw, reg, limit):
                 isinstance(item, str)
                 and item
                 and item not in seen_items
-                and (not visible or visible["item"] == item),
+                and (
+                    item == prefix["terminal"]
+                    if prefix is not None
+                    else not visible or visible["item"] == item
+                ),
                 "message identity",
             )
             seen_items.add(item)
@@ -193,12 +371,40 @@ def _turns(raw, reg, limit):
                 source["total"], prior, turn, reg["conditions"]["model"], reg["tariff"]
             )
             rebuilt.update(thread=thread, item=item, action=digest)
+            if prefix is not None:
+                require(
+                    _terminal(prefix, text, action["ns"] - origin), "different actions"
+                )
+                rebuilt["echo"] = fingerprint(prefix)
             require(
                 source["total"]
                 and source["total"] != prior
                 and canonical([rebuilt, row]) == canonical([source, usage[actions]]),
                 "usage mismatch",
             )
+            if reg["conditions"].get("terminal_action") == "matched-echo/1":
+                require(
+                    type(row["input"]) is type(row["output"]) is int
+                    and row["output"] > 0
+                    and source["total"].get("cachedInputTokens", 0)
+                    + source["total"].get("cacheWriteInputTokens", 0)
+                    <= source["total"]["inputTokens"]
+                    and source["total"].get("reasoningOutputTokens", 0)
+                    <= source["total"]["outputTokens"]
+                    and all(
+                        type(source["total"][k]) is int and source["total"][k] >= 0
+                        for k in (
+                            "inputTokens",
+                            "outputTokens",
+                            "cachedInputTokens",
+                            "cacheWriteInputTokens",
+                            "reasoningOutputTokens",
+                        )
+                        if k in source["total"]
+                    ),
+                    "invalid gross totals",
+                )
+                accounting([row], False, False)
             prior = source["total"]
         actions += 1
         kind, item = decode(text)
@@ -220,6 +426,11 @@ def _turns(raw, reg, limit):
                 break
             take("saved")
         steps.append(i)
+    require(
+        set(prefixes) <= seen_turns
+        and all(isinstance(v, dict) for v in prefixes.values()),
+        "unknown commentary",
+    )
     timeout = at("timeout")
     if timeout:
         require(not done and deadline is not None, "unexpected timeout")
@@ -253,10 +464,23 @@ def _message_incident(raw, conditions):
     """Reconstruct the first failed framing rule from the minimal public trace."""
     meta = raw["metadata"]
     version = conditions.get("message_diagnostics")
-    if version is None or meta.get("failure") != "ambiguous message":
+    phased = conditions.get("terminal_action") == "matched-echo/1"
+    conflict = phased and meta.get("failure") == "message phase conflict"
+    if version is None or (meta.get("failure") != "ambiguous message" and not conflict):
         require("message_incident" not in meta, "unexpected message incident")
         return
-    trace = meta["message_incident"]
+    if conflict:
+        require("message_incident" not in meta, "conflicting incident")
+        failure = meta["phase_error"]
+        trace = dict(
+            schema=version,
+            turn=failure["turn"],
+            reason=failure["reason"],
+            frames=failure["frames"],
+            partial=message_key(raw["partial_response"]),
+        )
+    else:
+        trace = meta["message_incident"]
     require(
         version == trace["schema"] == "message-incident/1"
         and set(trace) == {"schema", "turn", "reason", "frames", "partial"}
@@ -283,9 +507,23 @@ def _message_incident(raw, conditions):
         "message incident binding",
     )
     previous = {message_key(row["item"]) for row in raw["raw_usage"]}
+    prefix = meta.get("commentary", {}).get(trace["turn"])
+    previous.update(message_key(v["item"]) for v in meta.get("commentary", {}).values())
+    if prefix is not None:
+        require(
+            frames[0]["ns"] >= prefix["frames"][-1]["ns"]
+            and frames[0]["kind"] == "start"
+            and frames[0]["phase"] == "final_answer"
+            and frames[0]["key"] == message_key(prefix["terminal"]),
+            "terminal binding",
+        )
     current = None
     started = streamed = completed = False
-    earliest_origin = ack["ns"]
+    earliest_origin = (
+        _prefix(prefix, ack, visible, interrupted["ns"], set()) if prefix else ack["ns"]
+    )
+    label = None
+    phase_reason = None
     last = 0
     for index, frame in enumerate(frames):
         kind, key = frame["kind"], frame["key"]
@@ -313,6 +551,17 @@ def _message_incident(raw, conditions):
         elif key in previous:
             reason = "reused_id"
         elif current and key != current:
+            require(
+                not (
+                    phased
+                    and completed
+                    and label == "commentary"
+                    and kind == "start"
+                    and frame["phase"] == "final_answer"
+                    and not prefix
+                ),
+                "legal terminal handoff",
+            )
             reason = "different_id"
         elif completed:
             reason = "after_completion"
@@ -322,13 +571,15 @@ def _message_incident(raw, conditions):
             elif streamed:
                 reason = "late_start"
             started = True
+            label = frame["phase"]
         elif kind == "delta":
             require(
                 not streamed
                 and visible
-                and key == message_key(visible["item"])
+                and key
+                == message_key(prefix["terminal"] if prefix else visible["item"])
                 and frame["count"] <= len(partial)
-                and frame["ns"] <= visible["ns"] - ack["ns"],
+                and (prefix or frame["ns"] <= visible["ns"] - ack["ns"]),
                 "message stream",
             )
             # Trace times start after acknowledgement. Visibility is recorded
@@ -336,7 +587,8 @@ def _message_incident(raw, conditions):
             following = (
                 frame["end_ns"] if frame["count"] > 1 else frames[index + 1]["ns"]
             )
-            earliest_origin = max(earliest_origin, visible["ns"] - following)
+            if not prefix:
+                earliest_origin = max(earliest_origin, visible["ns"] - following)
             streamed = True
         else:
             if "completion" not in frame:
@@ -348,6 +600,28 @@ def _message_incident(raw, conditions):
                 if streamed and trace["partial"] != value:
                     reason = "text_mismatch"
                 completed = True
+        if phased and reason is None and kind != "delta":
+            phase = frame["phase"]
+            if phase not in (None, "commentary", "final_answer"):
+                phase_reason = "unsupported_phase"
+            elif kind == "complete":
+                if started and phase != label:
+                    phase_reason = "phase_changed"
+                elif phase == "commentary" and (not started or not streamed):
+                    phase_reason = "unbound_commentary"
+                elif prefix:
+                    if phase != "final_answer" or not streamed:
+                        phase_reason = "unbound_terminal"
+                    elif not _terminal(
+                        dict(prefix, answer=frames[: index + 1]),
+                        partial,
+                        interrupted["ns"] - earliest_origin,
+                    ):
+                        phase_reason = "different_actions"
+                elif phase == "commentary" and index == len(frames) - 1:
+                    phase_reason = "missing_terminal"
+            if phase_reason:
+                reason = phase_reason
         require(
             set(frame) == expected
             and (
@@ -365,8 +639,21 @@ def _message_incident(raw, conditions):
             "message rejection",
         )
         current = key
-    require(streamed == bool(visible) == bool(partial), "message visibility")
+    require(
+        streamed == bool(partial) and bool(visible) == (streamed or bool(prefix)),
+        "message visibility",
+    )
     require(earliest_origin + last <= interrupted["ns"], "message timing")
+    require(conflict == bool(phase_reason), "incident classification")
+    if conflict:
+        if kind == "complete":
+            require(
+                isinstance(failure["completion"], str)
+                and frame["completion"] == message_key(failure["completion"]),
+                "phase completion",
+            )
+        else:
+            require(failure["completion"] is None, "unexpected completion")
 
 
 def verify(db, digest):

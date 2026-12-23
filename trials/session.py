@@ -16,6 +16,38 @@ from .workspace import GUIDE, EDITS, PAGES, Workspace, decode, require
 class _Subscription(Codex):
     """Retain visible responses and usage. Never archive private reasoning events."""
 
+    phased = True
+
+    @staticmethod
+    def agree(first, last):
+        left = decode(first)[1]
+        return left is not None and left == decode(last)[1]
+
+    @staticmethod
+    def validate_usage(total, row):
+        keys = (
+            "inputTokens",
+            "outputTokens",
+            "cachedInputTokens",
+            "cacheWriteInputTokens",
+            "reasoningOutputTokens",
+        )
+        if any(
+            type(total[k]) is not int or total[k] < 0 for k in keys if k in total
+        ) or any(row[k] is None for k in ("input", "output")):
+            raise ProviderError("invalid turn usage")
+        if (
+            row["output"] <= 0
+            or total.get("cachedInputTokens", 0) + total.get("cacheWriteInputTokens", 0)
+            > total["inputTokens"]
+            or total.get("reasoningOutputTokens", 0) > total["outputTokens"]
+        ):
+            raise ProviderError("invalid turn usage")
+        try:
+            accounting([row], False, False)
+        except ValueError as exc:
+            raise ProviderError("invalid turn usage") from exc
+
     active_turn = None
     pending = None
 
@@ -428,10 +460,12 @@ def _session(db, *, config=None, actions=None, authority=None, evaluate=None):
                 "cross-thread event",
                 "cross-turn event",
                 "ambiguous message",
+                "message phase conflict",
                 "unexpected text event",
                 "unexpected turn event",
                 "incomplete turn",
                 "premature request timeout",
+                "invalid turn usage",
                 "missing turn usage",
                 "app-server stopped",
                 "unregistered tool or permission request",

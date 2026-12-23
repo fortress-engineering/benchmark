@@ -26,7 +26,7 @@ assignment. A rehearsal has no admission path. Script exhaustion simulates an
 outstanding request at timeout. Native commands still use the pinned offline
 Docker worker. Run `python -B -m unittest trials.test_trials` for scripted tests.
 
-## Prospective amendment · observable-service/1
+## Prospective amendment Â· observable-service/1
 
 This rule applies to newly registered studies only. Preserve the previous
 protocol, release denials and archived conditions with their original
@@ -268,3 +268,28 @@ text) only if its text is a string. Historical receipts without this
 instrument cannot establish the rejection branch. Never backfill them.
 A rejected message consumes its release and blocks dependent work. A new
 instrument requires independent requalification and separate authorization.
+
+### Prospective terminal handling and standing authority
+
+The matched-echo/1 registration preserves the legacy single response path for
+an unlabelled or final answer. A labelled start must keep its phase. A
+streamed commentary item may precede exactly one streamed final answer
+with a fresh identity on the same request. Each must have start, matching
+deltas and completion. Both texts must decode independently to the same
+permitted action. Only the final answer drives the controller. A missing
+terminal at completed turn, phase drift, partial answer, unmatched actions
+or further items block delivery. Time limits and the initial visible event
+span both items. Replay binds the public prefix and terminal frames to one
+usage row, or reconstructs the rejection or interrupted handoff. The earlier
+different-ID rule remains applicable to the historical instrument.
+
+External custody may use an authenticated standing mandate prospectively
+when it delegates individual releases. Retain its exact scope and identity.
+For each registration independently verify conditions, frozen order and
+prerequisites. Bind the permission to prepare seals to that review. Before
+dispatch require a separate authenticated reviewer confirmation of the
+exact derived authorities and their scope. Store both decisions and the
+mandate on both volumes. Check eligibility immediately before each claim.
+Each release is single-use. Require independent outcome review before
+dependent work. A hold consumes the claimed identity. Remediation requires
+fresh evidence, registration and review. Never reinterpret previous consent.

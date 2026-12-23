@@ -112,3 +112,11 @@ The additional trace keeps only message frame types, allowlisted phases,
 opaque item and text digests, relative nanoseconds and grouped delta counts.
 It excludes raw packets and reasoning content. The existing partial response
 remains private. Timing describes controller observations, not model effort.
+
+Under matched-echo/1, an explicitly streamed commentary followed by a
+streamed final answer can deliver one action only after independent parsing
+agrees on both. Commentary alone cannot drive execution. Preserve the
+public streams and timings privately, including partial terminal frames
+on interruption. One request must have consistent gross input and output
+counts before delivery. Absent optional breakdowns remain unknown. Preserve
+the original time ceiling and every included-capacity check across phases.
