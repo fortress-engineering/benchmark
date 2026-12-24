@@ -125,3 +125,80 @@ def interrupted(history, offset, pair, registration, method, reg):
     require(failed and fingerprint(expected) == key, "unbound control hold")
     mirrored(db, hold["evidence"])
     return key
+
+
+def failed_edit(history, offset, pair, registration, method, reg):
+    """Consume an already allocated history.pair(offset) in its validation scope.
+
+    The custodian authenticates the independent reviewer and evidence externally.
+    No decision, incident clearance, scoring permission or dispatch is issued.
+    """
+    db = history.db
+    require(
+        reg["neutral"] is True
+        and reg["study"] == pair
+        and fingerprint(reg) == registration
+        and type(offset) is int
+        and db.load(pair, "neutral-pair/1")["offset"] == offset,
+        "wrong control registration",
+    )
+    _absent(db, "seal", fingerprint([pair, "review"]))
+    _absent(db, "seal", fingerprint([pair, "hold"]))
+    results = []
+    for index in (0, 1):
+        auth = pinned(db, "plan", fingerprint([registration, index]))
+        _, _, release = released(db, auth, historical=True)
+        require(
+            release["registration"] == registration
+            and release["index"] == index
+            and release["procedure"] == method,
+            "wrong control release",
+        )
+        digest = pinned(db, "receipt", auth)
+        # For edits verify() also replays earlier_exercise, including the
+        # exact answer, accounting, interference and sealed reading review.
+        result = verify(db, digest)
+        raw = db.load(result["receipt"], "trial-session/1")
+        start = db.load(pinned(db, "start", auth), "trial-start/1")
+        require(
+            result["graded"] is False
+            and result["evaluation_error"] is None
+            and type(start["started_utc_ns"]) is type(raw["started_utc_ns"]) is int
+            and start["started_utc_ns"] > 0,
+            "invalid control session",
+        )
+        require(
+            result["valid"] is True
+            and raw["status"] == "submitted"
+            and raw["submissions"]
+            and raw["incomplete"] is False
+            and not history.observe(auth, reg, result, raw),
+            "control was not a complete submission",
+        )
+        results.append(digest)
+    key = pinned(db, "seal", fingerprint([pair, "failure"]))
+    failure = db.load(key, "neutral-failure/1")
+    expected = dict(
+        schema="neutral-failure/1",
+        pair=pair,
+        registration=registration,
+        method=method,
+        reviewer=reg["reviewer"],
+        results=results,
+        editing=failure["editing"],
+        dispatch_authorized=False,
+        retry_authorized=False,
+        evidence=failure["evidence"],
+    )
+    require(fingerprint(expected) == key, "unbound control failure")
+    mirrored(db, failure["evidence"])
+    mirrored(db, failure["editing"])
+    verdict = db.load(failure["editing"], "neutral-editing/1")
+    require(
+        verdict["result"] == results[1]
+        and verdict["reviewer"] == reg["reviewer"]
+        and verdict["passed"] is False,
+        "missing adverse verdict",
+    )
+    mirrored(db, verdict["evidence"])
+    return key

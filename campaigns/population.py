@@ -84,6 +84,19 @@ def schedule(seed):
                     yield slot(stage, task, scale, labels[j])
 
 
+def _pilot_link(link, design):
+    if (
+        type(link) is not dict
+        or set(link) != {"parent", "offset", "hold"}
+        or type(link["offset"]) is not int
+        or link["offset"] % CONTROL_INTERVAL
+        or not 0 < link["offset"] < design["bounds"]["A"]["count"]
+        or check_id(link["parent"]) != fingerprint(design)
+    ):
+        raise ValueError("invalid continuation")
+    check_id(link["hold"])
+
+
 def plan(seed, *, validation=True, continuation=None):
     rows = list(schedule(seed))
     bounds = {}
@@ -92,23 +105,8 @@ def plan(seed, *, validation=True, continuation=None):
         bounds[stage] = dict(
             count=len(subset), minutes=sum(s["minutes"] for s in subset)
         )
-    extension = {}
-    if continuation is not None:
-        offset = continuation["offset"]
-        if (
-            not validation
-            or type(offset) is not int
-            or offset % CONTROL_INTERVAL
-            or not 0 < offset < bounds["A"]["count"]
-            or continuation["parent"] != fingerprint(plan(seed))
-            or set(continuation) != {"parent", "offset", "hold"}
-        ):
-            raise ValueError("invalid continuation")
-        check_id(continuation["hold"])
-        extension = dict(continuation=continuation)
-    return dict(
+    design = dict(
         schema="balanced-design/1",
-        **extension,
         **({"validation": "guarded-replay/1"} if validation else {}),
         seed=seed,
         order=rows,
@@ -120,6 +118,32 @@ def plan(seed, *, validation=True, continuation=None):
             scored=False,
         ),
     )
+    if continuation is None:
+        return design
+    if validation is not True or type(continuation) is not dict:
+        raise ValueError("invalid continuation")
+    if set(continuation) == {"parent", "previous", "offset", "failure"}:
+        # Bind the exact prior design. A successor cannot itself be a parent.
+        previous = continuation["previous"]
+        _pilot_link(previous, design)
+        check_id(continuation["failure"])
+        offset = continuation["offset"]
+        first_change = next(
+            i
+            for i, r in enumerate(rows)
+            if r["stage"] == "B" and r["kind"] != "onboarding"
+        )
+        if (
+            type(offset) is not int
+            or offset != first_change
+            or offset % CONTROL_INTERVAL
+            or check_id(continuation["parent"])
+            != fingerprint(dict(design, continuation=previous))
+        ):
+            raise ValueError("invalid successor")
+    else:
+        _pilot_link(continuation, design)
+    return dict(design, continuation=continuation)
 
 
 def analyze_pilot(rows):

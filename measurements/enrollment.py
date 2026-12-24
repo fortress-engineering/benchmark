@@ -64,6 +64,11 @@ def reconcile(db, plan, spec):
     if continuation:
         require(scope == "stage", "original onboarding only")
         historical = set(list(slots)[: continuation["offset"]])
+        if "failure" in continuation:
+            # The precursor remains replayable only under its own study identity.
+            require(stage != "A", "pilot belongs to predecessor")
+            slots = {k: s for k, s in slots.items() if k not in historical}
+            historical.clear()
     positions = {
         k: s
         for k, s in slots.items()

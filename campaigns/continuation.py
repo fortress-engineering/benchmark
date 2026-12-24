@@ -1,4 +1,4 @@
-"""Prospective admission after an interrupted pilot boundary. Never remap a receipt."""
+"""Prospective study transitions. Never remap a receipt."""
 
 from campaigns.archive import fingerprint
 from campaigns.recovery import _absent, exists, interrupted
@@ -14,7 +14,6 @@ def resume(db, study, order, offset, link):
     require(offset >= cut and scope(db, parent) == order, "continuation schedule")
     history = _before_pair(db, parent, cut)
     previous = history.pair(cut)
-    require(interrupted(history, cut, *previous) == link["hold"], "wrong interruption")
     for row in order[:cut]:
         _absent(db, "plan", fingerprint([study, row["id"]]))
     for row in order[cut:]:
@@ -25,6 +24,9 @@ def resume(db, study, order, offset, link):
             _absent(db, "receipt", key)
             _absent(db, "receipt", fingerprint([key, "raw"]))
             _absent(db, "receipt", fingerprint([key, "step", 1]))
+    if "failure" in link:
+        return successor(history, study, order, cut, link, previous)
+    require(interrupted(history, cut, *previous) == link["hold"], "wrong interruption")
     bridge = pinned(db, "seal", fingerprint([parent, "continuation"]))
     decision = db.load(bridge, "study-continuation/1")
     before = wave(db, parent, "A")
@@ -72,6 +74,83 @@ def resume(db, study, order, offset, link):
     qualification(history, decision, reg)
     history.boundary = bridge
     history.holds.append(link["hold"])
+    return history
+
+
+def successor(history, study, order, cut, link, previous):
+    """Open a separately authorized suffix after terminal control failure.
+
+    Keep the complete preceding timeline for isolation and attribution. No
+    historical observation contributes to a successor cell or denominator.
+    """
+    from campaigns.recovery import failed_edit
+    from campaigns.study import wave
+
+    db, parent = history.db, link["parent"]
+    require(history.study == parent and not history.incident, "wrong parent")
+    failure = failed_edit(history, cut, *previous)
+    require(link["failure"] == failure, "wrong terminal failure")
+    bridge = pinned(db, "seal", fingerprint([parent, "successor"]))
+    decision = db.load(bridge, "study-successor/1")
+    reg = previous[3]
+    before = reg["conditions"]
+    after = decision["conditions"]
+    require(
+        before["capacity_confirmation"] == "direct-recheck/2"
+        and after == dict(before, instruments=after["instruments"])
+        and before["instruments"].keys() == after["instruments"].keys(),
+        "policy drift",
+    )
+    changed = {
+        p for p, v in before["instruments"].items() if after["instruments"][p] != v
+    }
+    require(
+        changed
+        <= {
+            "campaigns/population.py",
+            "campaigns/continuation.py",
+            "campaigns/recovery.py",
+            "measurements/enrollment.py",
+        },
+        "unapproved instrument",
+    )
+    for path in changed:
+        mirrored(db, before["instruments"][path])
+        mirrored(db, after["instruments"][path])
+    for stage in ("A", "B"):
+        old, new = wave(db, parent, stage), wave(db, study, stage)
+        require(
+            all(new[k] == old[k] for k in ("protocol", "tasks", "subjects", "judge")),
+            "changed materials",
+        )
+        if stage == "A":
+            predecessor = fingerprint(new)
+        else:
+            require(new["prior"] == predecessor, "wrong ancestry")
+    require(
+        decision["parent"] == parent
+        and decision["study"] == study
+        and decision["failure"] == failure
+        and decision["reviewer"] == reg["reviewer"] != reg["operator"]
+        and decision["wave"] == fingerprint(new)
+        and decision["previous_wave"] == fingerprint(old)
+        and decision["order"] == fingerprint(order[cut:])
+        and decision["dispatch_authorized"] is False
+        and decision["retry_authorized"] is False
+        and decision["qualified"] is True,
+        "unreviewed successor",
+    )
+    for k in ("evidence", "authorization", "preregistration"):
+        mirrored(db, decision[k])
+    history.study = study
+    history.profile = fingerprint([reg["client"], after, reg["tariff"]])
+    history.boundary = bridge
+    history.prior = failure
+    history.opening = cut
+    history.sources.clear()
+    history.controls.clear()
+    history.incidents.clear()
+    history.holds.clear()
     return history
 
 
@@ -160,8 +239,11 @@ def allocation(history, offset):
     if history.boundary:
         while exists(db, "seal", fingerprint(pointer)):
             key = pinned(db, "seal", fingerprint(pointer))
+            if hasattr(history, "opening"):
+                _absent(db, "seal", fingerprint([key, "failure"]))
             if not exists(db, "seal", fingerprint([key, "hold"])):
                 break
+            require(offset != getattr(history, "opening", None), "terminal opening")
             pair = history.check_pair(key, context)
             hold = interrupted(history, offset, *pair)
             require(hold not in history.holds, "control cycle")

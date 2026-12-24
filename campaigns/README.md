@@ -122,6 +122,43 @@ and advancement. No position in that prefix may be enrolled again.
    every position in the primary record and avoid causal claims from these
    diagnostics.
 
+## Separately authorized suffix after a terminal control failure
+
+A completed incorrect control is terminal for its registered series.
+No capacity exception applies. Never clear it, rerun it, carry forward a
+passing reading or count a control as an experimental position.
+
+An independently authorized new study can use the remaining schedule after
+primary onboarding. This transition requires a previously validated pilot
+continuation and a verified complete but incorrect edit at that exact boundary.
+Preserve the original stores. In separate replicas, retain the original
+failure and both signed assessments. Bind a `neutral-failure/1` record
+to the failed pair with a `failure` seal. Its only effect is to document
+the terminal outcome for replay. Retain the original registration, method,
+ordered results and reviewer. Require explicit negative dispatch and retry
+flags. An interruption, unresolved incident or contradiction is ineligible.
+
+Rebuild the exact order with the same seed and original pilot link in
+`previous`. Bind the predecessor digest, prefix length and terminal failure
+digest in the successor plan. Preserve both wave definitions, assignment
+contents, clocks, acceptance rules, neutral materials, service, isolation and
+spending constraints. The only instrument changes permitted at this join
+concern schedule validation, boundary replay and disjoint enrollment.
+Independently verify the actual changes. Verify all consumed positions,
+all retired unused permissions, signer identities and evidence before
+sealing a `study-successor/1` at the predecessor's `successor` key.
+
+Require one fresh, independently released opening pair. Require another
+independent decision between exercises. Any opening failure stops this
+study. Preserve the ordinary absolute cadence thereafter. All remaining
+positions need fresh study-specific authorities in original order. Forbid
+any new enrollment of the prefix or use of its obsolete permissions.
+Replay its timing, thread and turn history to enforce isolation. Exclude
+the prefix from the new study's measurement plans, sources, exclusions
+and denominators. Report each series separately, including its controls,
+interruptions, valid failures, uncertainty and reasons for termination.
+Never interpret an opening pass as proof of hidden model continuity.
+
 ## Historical replay during release
 
 New designs add `validation` with value `guarded-replay/1`. To recover a
