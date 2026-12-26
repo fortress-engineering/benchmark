@@ -115,7 +115,9 @@ def wave(db, study, stage):
 
 
 def receipt(db, study, slot):
-    authority = pinned(db, "plan", fingerprint([study, slot]))
+    from campaigns.resumption import slot_authority
+
+    authority = slot_authority(db, study, slot)
     result = verify(db, pinned(db, "receipt", authority))
     raw = db.load(result["receipt"], "trial-session/1")
     require(raw["authority"] == authority and not raw["synthetic"], "wrong session")
@@ -182,7 +184,7 @@ def realize(db, study, slot):
     return cfg, truth
 
 
-def nominate(db, study, slots, operator, reviewer, tariff=None):
+def nominate(db, study, slots, operator, reviewer, tariff=None, *, execution=None):
     """Register realized inputs. The independent reviewer must seal each truth and registration."""
     order = scope(db, study)
     require(slots and [r["id"] for r in order if r["id"] in slots] == slots, "order")
@@ -200,6 +202,7 @@ def nominate(db, study, slots, operator, reviewer, tariff=None):
         operator=operator,
         reviewer=reviewer,
         tariff=tariff,
+        execution=execution,
     )
 
 
@@ -251,6 +254,7 @@ class _History:
     def __init__(self, db, study):
         self.db, self.study = db, study
         self.boundary = None
+        self.execution = None
         self.holds = []
         self.sources = {}
         self.controls = {}
@@ -263,7 +267,8 @@ class _History:
     def conditions(self, reg):
         observed = reg["conditions"]
         require(
-            observed["model"] == "gpt-6.3-astra"
+            reg.get("execution") == self.execution
+            and observed["model"] == "gpt-6.3-astra"
             and observed["reasoning"] == "low"
             and observed["service"] == "default"
             and observed["access"] == "included only"
@@ -319,6 +324,7 @@ class _History:
             offset=offset,
             prior=self.prior,
             incident=self.incident,
+            **({"execution": self.execution} if self.execution else {}),
             **({"continuation": self.boundary} if self.boundary else {}),
         )
 
@@ -429,6 +435,7 @@ class _History:
             },
             controls=self.controls.copy(),
             incidents=self.incidents.copy(),
+            **({"execution": self.execution} if self.execution else {}),
             **(
                 {"continuation": self.boundary, "holds": self.holds.copy()}
                 if self.boundary

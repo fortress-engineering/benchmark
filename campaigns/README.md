@@ -81,7 +81,7 @@ separate maps of review digests. Only scored positions appear in `sources`.
 An incomplete neutral exercise cannot pass. Preserve its original seal
 allocation and every claim, journal, result, review and partial usage row.
 A passing reading in a failed pair grants no credit toward a new pair.
-[Recovery](recovery.py) recognizes only an independently reviewed interruption
+[The original recovery rule](recovery.py) recognizes only an independently reviewed interruption
 of included-capacity confirmation before any submission in that exercise.
 Bind a `trial-control-hold/1` to the pair, registration, method, reviewer,
 ordered results and evidence at `fingerprint([pair, "hold"])`. Require
@@ -121,6 +121,66 @@ and advancement. No position in that prefix may be enrolled again.
    one serial position uniformly, and bounds for missing outcomes. Retain
    every position in the primary record and avoid causal claims from these
    diagnostics.
+
+## Prospective recovery with a separate execution study
+
+Use [reviewed-interruption/1](resumption.py) only under a prospective
+mandate for a distinct execution study. Retain the original balanced design,
+stage waves, protocols, assertions, anchors, order and measurement plans.
+Preserve the original archives and all denials. Restore two independent
+working copies and verify them against the externally pinned manifest.
+Use a single custodian. Never expose private records to the worker.
+
+1. At an independently reviewed scored incident during B, reconstruct the
+   controls and all preceding positions. [Inspect](interruptions.py) both
+   exercises under the old rules. An observed provider interruption or
+   pending confirmation can support review only on an acknowledged,
+   unfinished, unexpired request without submission, answer, visible
+   fragment or withheld action. Verify the last direct permission, earlier
+   deliveries, isolation and any pending notifications separately. Neither
+   diagnostic labels nor an incomplete record alone establish eligibility.
+   An interrupted opening, a valid failure, a timeout or an ambiguous record
+   cannot enter this path. Retain every scored result, including losses.
+2. Supply the signed mandates, original control and release decisions,
+   preregistration and qualification plan to `proposal`. Bind the exact
+   schedule, unused B authorities, changed client and instrument digests,
+   unchanged participant settings and independently reviewed analysis
+   split in a new `execution-study/1`. Authenticate the operator and two
+   distinct reviewers outside the archive. Preserve their separate
+   `execution-review/1` records and seal the positive `recovery-approval/1`
+   under `fingerprint([pair, "recovery"])`. This only permits preparation.
+3. Require a standalone client qualification with `qualification_for` set
+   to the execution digest. Seal this pair at
+   `fingerprint([execution, "qualification"])`. Require a new registration,
+   reviewed gates, an independently confirmed release, a reading decision
+   before editing, and a passing `client-qualification/1` at the pair's
+   review key. Preserve the exact neutral materials and exercise method.
+   Require a separate complete incident pair at the unchanged boundary
+   using `control_context`, including `execution` and `replaces`. Follow
+   the same approval steps and require a passing `study-control/1`.
+   Any unsuccessful valid exercise stops advancement.
+4. Pass the new `execution` digest to registration and nomination. Obtain
+   independent permission for the exact new scored authorities only after
+   both passes. Every retired original slot retains its original pin. Its
+   sole renewal lives at `fingerprint([old_authority, "renewal"])` in
+   `plan`. Resolve it with `slot_authority` for enrollment and measurement.
+   Match the original configuration and truth byte for byte. Any claim,
+   permission, partial receipt or contradictory evidence on either volume
+   blocks retirement. Do not change the next scheduled boundary.
+5. Under an unchanged qualified execution study a later eligible neutral
+   interruption may receive a single whole fresh pair only after separate
+   independent disposition. Bind a `neutral-interruption/1` at that pair's
+   recovery key. An interrupted replacement, changed environment, conflicting
+   decision or failed qualification requires another investigation.
+
+The [availability monitor](availability.py) can repeat only metadata reads
+with no assignment. It limits rapid retries, retains each observation and
+rechecks exhaustion after a delay. Unknown billing, conflicting capacity,
+or environment drift requires investigation. Hold its exclusive lease
+through each dispatch and its grading. Acquire a new direct subscription
+confirmation for every attempt and preserve the participant clock. Recovery
+must never count as a successful measurement. Keep versions separate for
+analysis and show missingness, split blocks and cross-version dependencies.
 
 ## Separately authorized suffix after a terminal control failure
 

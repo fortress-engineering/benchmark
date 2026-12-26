@@ -241,8 +241,18 @@ def allocation(history, offset):
             key = pinned(db, "seal", fingerprint(pointer))
             if hasattr(history, "opening"):
                 _absent(db, "seal", fingerprint([key, "failure"]))
+            if exists(db, "seal", fingerprint([key, "recovery"])):
+                from campaigns.resumption import recover
+
+                hold = recover(history, offset, key, context)
+                require(hold not in history.holds, "control cycle")
+                history.holds.append(hold)
+                pointer = [history.study, "control", offset, hold]
+                context = dict(history.context(offset), replaces=hold)
+                continue
             if not exists(db, "seal", fingerprint([key, "hold"])):
                 break
+            require(not history.execution, "use the registered recovery protocol")
             require(offset != getattr(history, "opening", None), "terminal opening")
             pair = history.check_pair(key, context)
             hold = interrupted(history, offset, *pair)

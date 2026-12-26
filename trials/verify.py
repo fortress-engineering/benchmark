@@ -860,7 +860,11 @@ def access(raw, conditions):
     """Corroborate the observed live channel before admitting an intact result."""
     if raw["invalid"]:
         return
-    meta = raw["metadata"]
+    confirmed_access(raw, conditions, raw["metadata"])
+
+
+def confirmed_access(raw, conditions, meta):
+    """Check direct samples and deliveries. Never grant eligibility for a later turn."""
     require(
         meta["thread"] and meta["ephemeral"] is True and meta["limits"],
         "unverified client",

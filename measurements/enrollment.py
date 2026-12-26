@@ -105,7 +105,9 @@ def reconcile(db, plan, spec):
             return ledger[unit]
         slot = slots[unit]
         origin = continuation["parent"] if unit in historical else study
-        authority = _lookup(db, "plan", fingerprint([origin, unit]))
+        from campaigns.resumption import slot_authority
+
+        authority = slot_authority(db, origin, unit, optional=True)
         digest = _lookup(db, "receipt", authority) if authority else None
         status = "missing"
         dependency = slot["after"] or slot["briefing"]

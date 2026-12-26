@@ -36,6 +36,9 @@ def conditions():
         "execution/Dockerfile",
         "campaigns/study.py",
         "campaigns/recovery.py",
+        "campaigns/resumption.py",
+        "campaigns/interruptions.py",
+        "campaigns/availability.py",
         "campaigns/continuation.py",
         "measurements/interference.py",
         "measurements/__init__.py",
@@ -46,6 +49,7 @@ def conditions():
     ]
     return dict(
         validation="guarded-replay/1",
+        recovery="reviewed-interruption/1",
         amendment="observable-service/1",
         capacity_confirmation="direct-recheck/2",
         message_diagnostics="message-incident/1",
@@ -226,7 +230,17 @@ def parent(db, authority, config, study, slot):
 
 
 def registration_record(
-    db, configs, study, operator, reviewer, neutral, tariff, slots, truths, frozen=None
+    db,
+    configs,
+    study,
+    operator,
+    reviewer,
+    neutral,
+    tariff,
+    slots,
+    truths,
+    frozen=None,
+    execution=None,
 ):
     require(
         isinstance(configs, list) and configs and type(neutral) is bool, "population"
@@ -277,8 +291,15 @@ def registration_record(
             db.load(study, "balanced-design/1").get("continuation", {}).get("offset", 0)
         )
         require(not set(slots).intersection(list(rows)[:cut]), "historical position")
+    if frozen:
+        execution = frozen.get("execution")
+    if execution is not None:
+        from campaigns.resumption import registration_scope
+
+        registration_scope(db, execution, study, operator, reviewer, neutral, slots)
     return dict(
         schema="trial-registration/1",
+        **({"execution": execution} if execution is not None else {}),
         slots=slots,
         truths=truths,
         study=study,
@@ -303,10 +324,20 @@ def register(
     tariff=None,
     slots=None,
     truths=None,
+    execution=None,
 ):
     """Freeze configurations. Does not seal the commitment or authorize spending."""
     record = registration_record(
-        db, configs, study, operator, reviewer, neutral, tariff, slots, truths
+        db,
+        configs,
+        study,
+        operator,
+        reviewer,
+        neutral,
+        tariff,
+        slots,
+        truths,
+        execution=execution,
     )
     with validation(db):
         verified = [verify_config(db, config) for config in configs]
@@ -433,6 +464,7 @@ def validate(db, registration, index, config, gates, *, historical=False):
         None if reg["neutral"] else [reg["slots"][index]],
         None if reg["neutral"] else [reg["truths"][index]],
         frozen=reg if historical else None,
+        execution=reg.get("execution"),
     )
     current["configs"] = reg["configs"]
     if not reg["neutral"]:
@@ -485,11 +517,13 @@ def validate(db, registration, index, config, gates, *, historical=False):
 
 
 def prepare(db, registration, index, config, gates):
-    release, _ = validate(db, registration, index, config, gates)
+    release, reg = validate(db, registration, index, config, gates)
     key = db.save(release)
     active(db, key)
     if release["slot"]:
-        db.pin("plan", fingerprint([release["study"], release["slot"]]), key)
+        from campaigns.resumption import slot_key
+
+        db.pin("plan", slot_key(db, reg, release), key)
     db.pin("plan", fingerprint([registration, index]), key)
     return key
 
@@ -509,9 +543,10 @@ def released(db, authority, *, historical=False):
     )
     require(fingerprint(release) == authority, "release drift")
     if release["slot"]:
+        from campaigns.resumption import slot_authority
+
         require(
-            pinned(db, "plan", fingerprint([release["study"], release["slot"]]))
-            == authority,
+            slot_authority(db, release["study"], release["slot"]) == authority,
             "wrong slot",
         )
     return config, reg, release
@@ -522,18 +557,27 @@ def approved(db, authority, evaluate):
     if reg["neutral"]:
         require(evaluate is None, "neutral is unscored")
         earlier_exercise(db, release)
-        if "study" in db.load(reg["study"], "neutral-pair/1"):
+        pair = db.load(reg["study"], "neutral-pair/1")
+        if "execution" in reg:
+            from campaigns.recovery import _absent
+
+            for label in ("review", "hold", "failure", "recovery"):
+                _absent(db, "seal", fingerprint([reg["study"], label]))
+        if "study" in pair:
             from campaigns.study import control_eligible
 
             control_eligible(db, reg)
+        elif "execution" in reg or "qualification_for" in pair:
+            from campaigns.resumption import qualification_eligible
+
+            qualification_eligible(db, reg)
     else:
         truth = db.load(release["truth"], "trial-truth/1")
         require(
             callable(evaluate) and getattr(evaluate, "judge", None) == truth["judge"],
             "registered judge required",
         )
-    for store in (db, db.replica):
-        for space in ("start", "receipt"):
-            path = store.root / "refs" / space / authority
-            require(not path.exists() and not path.is_symlink(), "already dispatched")
+    from campaigns.interruptions import unclaimed
+
+    unclaimed(db, authority, before_claim=True)
     return config, reg
